@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2732 2732">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3E916A"/>
+      <stop offset="0.55" stop-color="#2E7D5B"/>
+      <stop offset="1" stop-color="#0B3D2A"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0.18" cy="0.2" r="0.5">
+      <stop offset="0" stop-color="#FFD27D" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFD27D" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.85" cy="0.82" r="0.45">
+      <stop offset="0" stop-color="#FF8F6B" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FF8F6B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD27D"/>
+      <stop offset="0.55" stop-color="#FFC078"/>
+      <stop offset="1" stop-color="#FF8A65"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+  <rect width="2732" height="2732" fill="url(#bg)"/>
+  <rect width="2732" height="2732" fill="url(#glowA)"/>
+  <rect width="2732" height="2732" fill="url(#glowB)"/>
+
+  <rect x="1036" y="986" width="660" height="660" rx="180" fill="url(#tile)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="4"/>
+  <g transform="translate(1036 986) scale(1.289)">
+    <path d="M350 178c-22-24-54-38-88-38-51 0-92 28-92 70 0 46 44 58 83 66 29 6 43 12 43 27 0 15-16 24-39 24-26 0-50-10-68-27l-30 36c24 24 60 38 96 38 55 0 96-29 96-74 0-44-39-58-80-67-26-6-45-10-45-25 0-13 15-22 36-22 23 0 43 9 59 23z" fill="url(#mark)"/>
+    <circle cx="372" cy="352" r="18" fill="#FF8A65"/>
+  </g>
+
+  <text x="1366" y="1810" text-anchor="middle" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="200" font-weight="800" letter-spacing="-6" fill="#FFD8A8">sathi<tspan fill="#FF8A65">.</tspan></text>
+  <text x="1366" y="1910" text-anchor="middle" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="56" font-weight="600" letter-spacing="10" fill="#ffffff" fill-opacity="0.62">NEPAL'S CREATOR SUPER APP</text>
+</svg>

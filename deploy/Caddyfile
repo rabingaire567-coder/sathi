@@ -1,0 +1,24 @@
+{$SATHI_DOMAIN} {
+	encode zstd gzip
+
+	# The API serves the web app, media, REST API and Socket.IO on one origin.
+	reverse_proxy api:8080 {
+		health_uri /api/health
+		health_interval 30s
+		health_timeout 5s
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}

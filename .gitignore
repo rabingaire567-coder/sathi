@@ -1,0 +1,37 @@
+# dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# builds
+dist/
+build/
+web/android/app/build/
+web/android/build/
+web/android/.gradle/
+web/android/capacitor-cordova-android-plugins/
+
+# local data and logs
+server/prisma/dev.db
+server/prisma/dev.db-journal
+*.log
+npm-debug.log*
+.env
+.env.local
+.env.*.local
+
+# built APK/AAB files stay local (built by scripts/build-online-apk.ps1)
+release/
+
+# android local config
+web/android/local.properties
+
+# secrets — back these up offline before removing
+web/android/keystore.properties
+web/android/keystore/*.keystore
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

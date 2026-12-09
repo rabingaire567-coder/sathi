@@ -1,0 +1,66 @@
+name: sathi
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sathi
+      POSTGRES_USER: sathi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sathi -d sathi"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Not published to the internet. Only the API can reach Postgres.
+    expose:
+      - "5432"
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      DATABASE_URL: postgresql://sathi:${POSTGRES_PASSWORD}@db:5432/sathi?connection_limit=5&pool_timeout=20
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in deploy/.env}
+      PUBLIC_URL: https://${SATHI_DOMAIN:?Set SATHI_DOMAIN in deploy/.env}
+      APP_URL: https://${SATHI_DOMAIN}
+      CORS_ORIGINS: https://${SATHI_DOMAIN},https://localhost,capacitor://localhost
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GCS_BUCKET: ""
+    volumes:
+      # Persists user uploads and the demo media copied into the image.
+      - uploads:/app/server/uploads
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SATHI_DOMAIN: ${SATHI_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  db-data:
+  uploads:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,286 @@
+# Sathi — Nepal's creator & community super app
+
+Sathi is a complete full-stack social and creator-economy product built to match the
+34-screen design: a green, glassmorphic mobile-first app where people share posts and
+reels, chat, join groups, hire freelancers, buy and sell, build agencies, send gifts,
+track analytics, monetise and sell coins through approved **money loaders**.
+
+The repository contains:
+
+| App | Stack | Location |
+| --- | --- | --- |
+| API | Express 4 · TypeScript · Prisma 6 · SQLite (dev) / PostgreSQL (prod) · Socket.IO · Zod | `server/` |
+| Web + Android | React 19 · Vite 6 · Tailwind 4 · React Query · Zustand · Capacitor 7 | `web/` |
+| Android builds | Gradle · Capacitor · signed AAB/APK | `web/android/`, `release/` |
+
+---
+
+## What is implemented
+
+**Social**
+- Email/password auth with JWT, hashed passwords, rate limiting and persisted sessions.
+- Google Sign-In on web and Android, with server-side ID-token/access-token verification
+  and automatic account creation or linking.
+- Feed with For you / Following / Latest, infinite scroll, post composer (text, photo,
+  video, poll, article), likes, comments, shares, bookmarks and hashtags.
+- Reels viewer, stories strip, Explore grid and global search (people, posts, jobs,
+  groups, products).
+- Profiles with follow, friend requests, block, privacy settings and post grids.
+- Friends, direct messages (real-time with Socket.IO), group chats, notifications.
+- Groups with join/leave, posts and member lists.
+
+**Creator economy**
+- Creator analytics: views, profile views, likes, comments, shares, unique viewers,
+  follower growth, gift coins, engagement rate, audience by district, top posts, content
+  mix, previous-period deltas, 7/30/60/90-day and custom ranges, plus an agency-wide view
+  for owners and managers.
+- Monetization tiers with requirements, application flow, a 7-day reapply cooldown,
+  cancellation while pending, and admin review with decision notes and tier choice.
+- Gifts and coins: catalogue, send gifts on posts/profiles with an optional message,
+  supporter leaderboard, coin ledger and custom amounts. Gift sends and coin transfers
+  are idempotent, so a retry never charges twice.
+- Wallet: balances, income sources, transaction history, bank/wallet withdrawals with a
+  unique reference, reserved balance for pending payouts, and automatic refunds when a
+  payout is rejected.
+- Send coins to any member instantly with no fees; both sides see the transfer in their
+  ledger and get a notification.
+- Coins are bought with cash from approved money loaders; there is no payment gateway.
+- Agency system: browse/create agencies, join requests, approve or reject members,
+  promote managers, remove/leave/disband, weekly tasks, pooled points, claim threshold
+  and an idempotent shared wallet with claim history.
+- Freelancer studio: profile, skills, gigs, orders and earnings.
+- Jobs: post a job, browse, filter, apply and review applicants.
+- Marketplace: coin-priced listings with search, category/condition/location and price
+  filters. Orders pay in coins with escrow — the buyer's coins are held until delivery is
+  confirmed, then released to the seller. Buyers, sellers and admins can cancel, dispute,
+  refund or release.
+- Admin console: overview metrics, payouts with review notes, creator applications, agency verification,
+  money-loader approvals, stock and settlements, listing reports and escrow disputes. A Ledger
+  tab searches members, adjusts coins or NPR with a reason, manages the gift catalogue and
+  shows an immutable audit trail of every money-moving admin action.
+
+**Money loaders (replaces the payment gateway)**
+- An approved money loader buys coin stock from the platform owner at a wholesale rate
+  (default NPR 100 per 100 coins).
+- The loader sells coins to any Sathi user for cash at their own retail rate
+  (default NPR 120 per 100 coins). The margin is the loader's earning.
+- Buyers can either request coins in the app or walk into the loader's shop; the loader
+  credits the buyer's balance from stock.
+- Every stock purchase, coin sale and cash settlement is recorded, so the owner can see
+  exactly how many coins each loader holds and how much money is owed in each direction.
+- No card details, wallets, passwords or API keys are involved.
+
+---
+
+## Quick start (web)
+
+Requirements: **Node.js 20+** and npm.
+
+```bash
+cd sathi
+npm install
+npm run db:push     # create SQLite schema
+npm run db:seed     # load demo users, posts, jobs, products, payments…
+npm run dev         # API :4000 + Vite :5173
+```
+
+Open <http://localhost:5173>.
+
+### Demo accounts
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Creator (Rabin Gaire) | `rabin@sathi.app` | `Sathi@123` |
+| Admin | `admin@sathi.app` | `Admin@123` |
+| Member (Sita) | `sita@sathi.app` | `Sathi@123` |
+
+Rabin is verified, has 100k followers, posts, coins, a wallet balance and owns the
+verified **Sathi Creators** agency. The admin account unlocks `/admin`.
+
+### Production-style run (single port)
+
+```bash
+npm run build       # builds server + web
+npm start           # Express serves the API and web/dist on :4000
+```
+
+Open <http://localhost:4000>. Unknown routes fall back to the SPA.
+
+---
+
+## Share the demo app
+
+The signed Android build talks to a public HTTPS backend, so it works on any network.
+
+```text
+APK: https://sathidemo.loca.lt/download/sathi.apk
+```
+
+The tunnel link only answers while the development PC is on;
+`scripts/keep-demo-online.ps1` restarts the API and tunnel automatically if either stops.
+
+For an always-on public instance with **no credit card**, deploy the free Render +
+Neon stack described in [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md).
+Render sleeps after 15 minutes idle, so the first visit can take ~1 minute to wake;
+point the APK at the deployed URL before sharing it.
+
+---
+
+## Money loaders
+
+Coins are the in-app currency. Cash changes hands with a loader outside the app; the
+loader credits coins from their own stock.
+
+| Step | Who | Action |
+| --- | --- | --- |
+| 1 | User | Applies to become a money loader |
+| 2 | Admin | Approves the loader, sets wholesale and retail rates |
+| 3 | Loader | Buys coin stock from the owner (recorded as a loader order) |
+| 4 | Buyer | Pays the loader in cash and asks for coins |
+| 5 | Loader | Confirms the sale and the buyer's balance is credited |
+| 6 | Admin | Records cash settlements in either direction |
+
+Default rates: **NPR 100 per 100 coins wholesale**, **NPR 120 per 100 coins retail**.
+The loader keeps the difference.
+
+The demo seed makes Rabin an approved loader with 5,000 coins of stock.
+
+```powershell
+# Run the full end-to-end loader test
+powershell -ExecutionPolicy Bypass -File scripts/test-money-loader.ps1
+```
+
+It covers config, application, admin approval, stock, selling, buyer requests, history,
+the oversell guard, admin revenue and removal of the old gateway endpoint.
+
+---
+
+## Android
+
+The Capacitor project lives in `web/android`. App ID `np.com.sathi.app`, name **Sathi**,
+version `1.0.3` (versionCode `4`). Google Sign-In is wired for both the native app and
+the web build — see **[docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md)**.
+
+Pre-built artifacts are in `release/`:
+
+| File | Use |
+| --- | --- |
+| `sathi-1.0.3-online.apk` | **Works on any network** — points at the public tunnel API |
+| `sathi-1.0.3-online.aab` | Same build as an app bundle |
+| `sathi-1.0.3-online-debug.apk` | Debug-signed copy for test installs |
+
+The `online` build talks to a public HTTPS tunnel (localtunnel) with the fixed
+subdomain `sathidemo`: `https://sathidemo.loca.lt/api`. It works on mobile data and on
+other people's phones **while this PC runs the backend and the tunnel**. It is not on
+Cloudflare because some Nepali mobile networks cannot reach `*.trycloudflare.com`.
+Because the subdomain is fixed, the APK keeps working after the tunnel reconnects; the
+**Sathi Demo Keep Alive** scheduled task restarts the API or tunnel every 5 minutes if
+needed. See **[docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md)**.
+
+See **[docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md)** for the full build, signing,
+deep-link, LAN and firewall instructions.
+
+Important: without `VITE_NATIVE_API_URL`, the native build falls back to
+`http://192.168.1.72:4000/api` (LAN only). Change `NATIVE_API_URL` in
+`web/src/lib/api.ts` or pass `VITE_NATIVE_API_URL` before building.
+
+---
+
+## Documentation
+
+| Guide | What it covers |
+| --- | --- |
+| [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md) | Public tunnel build that works on any network |
+| [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) | Free, no-card public deployment: Render + Neon + database media |
+| [docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md) | Google OAuth clients, native picker, server config, troubleshooting |
+| [docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md) | Toolchain paths, build commands, signing, deep link, LAN, firewall |
+| [docs/PLAY_STORE.md](docs/PLAY_STORE.md) | Listing copy, graphics specs, content rating, data safety, upload checklist |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | PostgreSQL, HTTPS hosting, Nginx, production environment |
+| [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) | Publishable privacy policy template |
+| [docs/TERMS.md](docs/TERMS.md) | Publishable terms of service template |
+| [release/store-assets/README.md](release/store-assets/README.md) | Screenshot/icon/feature-graphic inventory and capture script |
+
+## Project layout
+
+```
+sathi/
+├─ server/
+│  ├─ prisma/schema.prisma      # 30+ models
+│  ├─ prisma/seed.ts            # demo data + downloaded media
+│  ├─ src/routes/               # auth, posts, messages, jobs, wallet, coins, loaders…
+│  └─ src/index.ts              # API, Socket.IO, static /media and web/dist
+├─ web/
+│  ├─ src/pages/                # 38 screens
+│  ├─ src/components/           # UI kit, shell, post card…
+│  ├─ src/lib/queries.ts        # all React Query hooks
+│  ├─ android/                  # Capacitor Android project + signing
+│  └─ assets/                   # icon/splash sources
+├─ release/                     # APK, AAB, checksums, store assets
+├─ scripts/                     # start/stop, packaging and test-*.ps1 checks
+└─ docs/                        # Android, deployment, Play Store, policies
+```
+
+---
+
+## Environment variables (server)
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | API port (default `4000`) |
+| `DATABASE_URL` | Prisma SQLite URL (`file:./dev.db`) |
+| `JWT_SECRET` | Signing secret — change in production |
+| `PUBLIC_URL` | Public API origin used in links and notifications |
+| `APP_URL` | Web app origin |
+| `CORS_ORIGINS` | Comma-separated allowed origins |
+| `GOOGLE_CLIENT_ID` | Google OAuth client IDs |
+| `GCS_BUCKET` | Optional object storage; empty uses local disk |
+| `MEDIA_STORAGE` | `local` (default), `gcs`, or `db` for hosts without a persistent disk |
+
+Web build-time variables:
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_API_URL` | Absolute API base, e.g. `https://api.example.com/api` |
+| `VITE_NATIVE_API_URL` | API base baked into native builds only |
+
+---
+
+## Verification
+
+- Server and web TypeScript builds pass.
+- Money-loader suite passes: config, apply, admin approval, stock, sell, buyer request,
+  completion, history, oversell guard, admin revenue and removal of the old gateway
+  endpoint. Run `scripts/test-money-loader.ps1` against a running API.
+- Wallet suite passes (41 checks): gift idempotency and the 70% creator share, P2P coin
+  transfers, block/insufficient guards, atomic withdrawals, rejection refunds, admin
+  adjustments, gift catalogue CRUD and the audit trail. Run `scripts/test-wallet.ps1`.
+- Agency, monetization and analytics suite passes (72 checks): member approval/rejection,
+  manager permissions, removal/leave/disband, task and wallet idempotency, cooldowns,
+  cancellation, admin decisions, date ranges, deltas, content and district mix, and
+  agency analytics scope. Run `scripts/test-agency.ps1`.
+- All **38 routes** load in a headless browser with no console errors, failed requests
+  or 5xx responses (admin console included, for the admin account).
+- Android debug APK, signed release APK and signed AAB build successfully; both release
+  artifacts verify (`apksigner` for the APK, `jarsigner` for the AAB) against
+  `CN=Sathi`, SHA-256 `cac548e3…6aa36`.
+
+---
+
+## Security notes for production
+
+- Replace `JWT_SECRET`, the demo passwords and the signing keystore password.
+- Serve everything over HTTPS; disable cleartext traffic for release builds.
+- Approve money loaders manually and review their stock and settlements regularly.
+- Move SQLite to PostgreSQL for multi-instance deployments (change the Prisma
+  provider/datasource and regenerate).
+- Put the admin console behind stronger authentication (2FA / SSO).
+- Back up the release keystore and `keystore.properties`; losing them prevents updates.
+- Review the privacy policy and terms with a lawyer before publishing.
+
+---
+
+## Licence
+
+This is a demonstration/reference build. The Sathi name, design and demo content are
+provided for evaluation. Replace stock demo media and branding before a commercial
+launch.

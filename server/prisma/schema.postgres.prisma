@@ -1,0 +1,682 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  passwordHash        String
+  googleId            String?  @unique
+  name                String
+  handle              String   @unique
+  bio                 String   @default("")
+  links               String   @default("")
+  avatar              String?
+  verified            Boolean  @default(false)
+  verifiedUntil       DateTime?
+  role                String   @default("user")
+  district            String?
+  privacy             String   @default("public")
+  whoCanFollow        String   @default("everyone")
+  whoCanMessage       String   @default("everyone")
+  whoCanComment       String   @default("everyone")
+  activityStatus      Boolean  @default(true)
+  notificationPrefs   String   @default("{}")
+  coins               Int      @default(0)
+  balance             Float    @default(0)
+  followersCount      Int      @default(0)
+  followingCount      Int      @default(0)
+  postsCount          Int      @default(0)
+  loaderStatus        String   @default("none")
+  loaderCode          String?  @unique
+  isFreelancer        Boolean  @default(false)
+  freelancerProfile   String?
+  monetizationStatus  String   @default("none")
+  monetizationTier    String   @default("none")
+  agencyId            String?
+  agencyRole          String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  agency            Agency?                  @relation("agencyMembers", fields: [agencyId], references: [id])
+  ownedAgency       Agency?                  @relation("agencyOwner")
+  agencyClaims      AgencyWalletClaim[]
+  monetizationReviews MonetizationApplication[] @relation("monetizationReviewer")
+  posts             Post[]
+  comments          Comment[]
+  likes             Like[]
+  savedPosts        SavedPost[]
+  stories           Story[]
+  sentRequests      FriendRequest[]          @relation("sentRequests")
+  receivedRequests  FriendRequest[]          @relation("receivedRequests")
+  following         Follow[]                 @relation("follower")
+  followers         Follow[]                 @relation("following")
+  notifications     Notification[]           @relation("notificationUser")
+  actedNotifications Notification[]          @relation("notificationActor")
+  groupMemberships  GroupMember[]
+  ownedGroups       Group[]
+  conversations     ConversationMember[]
+  messages          Message[]
+  jobsPosted        Job[]
+  jobApplications   JobApplication[]
+  gigs              Gig[]
+  gigInquiries      GigInquiry[]            @relation("gigInquiries")
+  gigInquiriesReceived GigInquiry[]        @relation("gigInquiriesReceived")
+  agencyTaskClaims  AgencyTaskClaim[]
+  agencyMembers     AgencyMember[]
+  products          Product[]
+  productReports    ProductReport[]          @relation("productReporter")
+  orders            Order[]
+  giftsSent         GiftTransaction[]        @relation("giftSender")
+  giftsReceived     GiftTransaction[]        @relation("giftReceiver")
+  coinTransactions  CoinTransaction[]
+  walletTransactions WalletTransaction[]
+  withdrawals       Withdrawal[]
+  reviewedWithdrawals Withdrawal[]           @relation("withdrawalReviewer")
+  coinTransfersSent CoinTransfer[]           @relation("coinTransferSender")
+  coinTransfersReceived CoinTransfer[]       @relation("coinTransferReceiver")
+  adminAuditsMade   AdminAudit[]             @relation("adminAuditActor")
+  adminAuditsReceived AdminAudit[]           @relation("adminAuditTarget")
+  monetizationApplications MonetizationApplication[]
+  blocksMade        Block[]                  @relation("blocker")
+  blocksReceived    Block[]                  @relation("blocked")
+  loaderProfile     LoaderProfile?
+  loaderOrders      LoaderOrder[]            @relation("loaderOrders")
+  coinSalesMade     CoinSale[]               @relation("coinSaleLoader")
+  coinSalesBought   CoinSale[]               @relation("coinSaleBuyer")
+  loaderSettlements LoaderSettlement[]
+}
+
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+  follower    User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+}
+
+model FriendRequest {
+  id        String   @id @default(cuid())
+  fromId    String
+  toId      String
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+  from      User     @relation("sentRequests", fields: [fromId], references: [id], onDelete: Cascade)
+  to        User     @relation("receivedRequests", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([fromId, toId])
+}
+
+model Story {
+  id        String   @id @default(cuid())
+  authorId  String
+  image     String?
+  text      String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Post {
+  id            String   @id @default(cuid())
+  authorId      String
+  type          String   @default("post")
+  content       String   @default("")
+  image         String?
+  visibility    String   @default("public")
+  hashtags      String   @default("")
+  likesCount    Int      @default(0)
+  commentsCount Int      @default(0)
+  sharesCount   Int      @default(0)
+  viewsCount    Int      @default(0)
+  savesCount    Int      @default(0)
+  createdAt     DateTime @default(now())
+  author        User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments      Comment[]
+  likes         Like[]
+  savedBy       SavedPost[]
+  giftTx        GiftTransaction[]
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  content   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+}
+
+model SavedPost {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+  @@index([userId, createdAt])
+}
+
+model Group {
+  id           String   @id @default(cuid())
+  name         String
+  description  String   @default("")
+  cover        String?
+  privacy      String   @default("public")
+  ownerId      String
+  membersCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members      GroupMember[]
+}
+
+model GroupMember {
+  id        String   @id @default(cuid())
+  groupId   String
+  userId    String
+  role      String   @default("member")
+  createdAt DateTime @default(now())
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  type          String   @default("direct")
+  title         String?
+  avatar        String?
+  lastMessage   String?
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  members       ConversationMember[]
+  messages      Message[]
+}
+
+model ConversationMember {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  lastReadAt     DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String
+  readAt         DateTime?
+  createdAt      DateTime @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  actorId   String?
+  type      String
+  text      String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation("notificationUser", fields: [userId], references: [id], onDelete: Cascade)
+  actor     User?    @relation("notificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+}
+
+model Job {
+  id           String   @id @default(cuid())
+  title        String
+  company      String
+  location     String
+  type         String   @default("Full-time")
+  salary       String   @default("Negotiable")
+  description  String
+  requirements String   @default("")
+  posterId     String
+  active       Boolean  @default(true)
+  viewsCount   Int      @default(0)
+  closedAt     DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  poster       User     @relation(fields: [posterId], references: [id], onDelete: Cascade)
+  applications JobApplication[]
+
+  @@index([active, createdAt])
+  @@index([posterId, createdAt])
+}
+
+model JobApplication {
+  id          String   @id @default(cuid())
+  jobId       String
+  userId      String
+  coverLetter String   @default("")
+  status      String   @default("pending")
+  reviewedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  job         Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, userId])
+  @@index([jobId, status])
+  @@index([userId, createdAt])
+}
+
+model Gig {
+  id           String   @id @default(cuid())
+  userId       String
+  title        String
+  description  String   @default("")
+  price        Float
+  deliveryDays Int      @default(3)
+  skills       String   @default("")
+  media        String?
+  status       String   @default("draft")
+  viewsCount   Int      @default(0)
+  ordersCount  Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inquiries    GigInquiry[]
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model GigInquiry {
+  id             String   @id @default(cuid())
+  gigId          String
+  buyerId        String
+  freelancerId   String
+  conversationId String?
+  message        String   @default("")
+  createdAt      DateTime @default(now())
+  gig            Gig      @relation(fields: [gigId], references: [id], onDelete: Cascade)
+  buyer          User     @relation("gigInquiries", fields: [buyerId], references: [id], onDelete: Cascade)
+  freelancer     User     @relation("gigInquiriesReceived", fields: [freelancerId], references: [id], onDelete: Cascade)
+
+  @@index([freelancerId, createdAt])
+  @@index([gigId, createdAt])
+}
+
+model Agency {
+  id           String   @id @default(cuid())
+  name         String
+  description  String   @default("")
+  logo         String?
+  ownerId      String   @unique
+  verified     Boolean  @default(false)
+  points       Int      @default(0)
+  membersCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  owner        User     @relation("agencyOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members      AgencyMember[]
+  directMembers User[]  @relation("agencyMembers")
+  walletClaims AgencyWalletClaim[]
+}
+
+model AgencyMember {
+  id        String   @id @default(cuid())
+  agencyId  String
+  userId    String
+  role      String   @default("member")
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+  agency    Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, userId])
+}
+
+model AgencyTaskClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  taskKey   String
+  weekStart String
+  points    Int      @default(2)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, taskKey, weekStart])
+}
+
+model AgencyWalletClaim {
+  id             String   @id @default(cuid())
+  agencyId       String
+  ownerId        String
+  points         Int
+  amount         Float
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+  agency         Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, idempotencyKey])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  sellerId    String
+  title       String
+  description String   @default("")
+  price       Float
+  priceCoins  Int      @default(0)
+  stock       Int      @default(1)
+  category    String   @default("Other")
+  image       String?
+  condition   String   @default("Used")
+  location    String?
+  status      String   @default("active")
+  viewsCount  Int      @default(0)
+  soldCount   Int      @default(0)
+  soldAt      DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  seller      User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  orders      Order[]
+  reports     ProductReport[]
+
+  @@index([status, createdAt])
+  @@index([sellerId, createdAt])
+}
+
+model Order {
+  id             String   @id @default(cuid())
+  productId      String
+  buyerId        String
+  sellerId       String?
+  amount         Float    @default(0)
+  amountCoins    Int      @default(0)
+  feeCoins       Int      @default(0)
+  sellerCoins    Int      @default(0)
+  quantity       Int      @default(1)
+  unitCoins      Int      @default(0)
+  productTitle   String   @default("")
+  status         String   @default("pending")
+  address        String   @default("")
+  note           String   @default("")
+  idempotencyKey String?
+  confirmedAt    DateTime?
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+  cancelledAt    DateTime?
+  refundedAt     DateTime?
+  escrowReleasedAt DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  buyer          User     @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+
+  @@unique([buyerId, idempotencyKey])
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([productId, status])
+}
+
+model ProductReport {
+  id         String   @id @default(cuid())
+  productId  String
+  reporterId String
+  reason     String
+  details    String   @default("")
+  status     String   @default("open")
+  createdAt  DateTime @default(now())
+  resolvedAt DateTime?
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  reporter   User     @relation("productReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([productId, reporterId])
+}
+
+model Gift {
+  id          String            @id @default(cuid())
+  key         String            @unique
+  name        String
+  emoji       String
+  price       Int
+  order       Int               @default(0)
+  active      Boolean           @default(true)
+  transactions GiftTransaction[]
+}
+
+model GiftTransaction {
+  id             String   @id @default(cuid())
+  giftId         String
+  senderId       String
+  receiverId     String
+  postId         String?
+  coins          Int
+  message        String   @default("")
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+  gift           Gift     @relation(fields: [giftId], references: [id])
+  sender         User     @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver       User     @relation("giftReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  post           Post?    @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@unique([senderId, idempotencyKey])
+  @@index([receiverId, createdAt])
+  @@index([senderId, createdAt])
+}
+
+model CoinTransaction {
+  id             String   @id @default(cuid())
+  userId         String
+  amount         Int
+  type           String
+  note           String   @default("")
+  refId          String?
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, refId])
+  @@index([userId, createdAt])
+}
+
+model WalletTransaction {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  amount    Float
+  status    String   @default("completed")
+  refId     String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Withdrawal {
+  id             String   @id @default(cuid())
+  userId         String
+  amount         Float
+  status         String   @default("pending")
+  method         String   @default("bank")
+  account        String   @default("")
+  reference      String?  @unique
+  note           String   @default("")
+  idempotencyKey String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy     User?    @relation("withdrawalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, createdAt])
+}
+
+/// A direct peer-to-peer coin transfer between two members.
+model CoinTransfer {
+  id             String   @id @default(cuid())
+  senderId       String
+  receiverId     String
+  coins          Int
+  note           String   @default("")
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+  sender         User     @relation("coinTransferSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver       User     @relation("coinTransferReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, idempotencyKey])
+  @@index([senderId, createdAt])
+  @@index([receiverId, createdAt])
+}
+
+/// Immutable record of each admin action that moves money or changes access.
+model AdminAudit {
+  id           String   @id @default(cuid())
+  actorId      String
+  action       String
+  targetUserId String?
+  entity       String   @default("")
+  entityId     String?
+  amountCoins  Int?
+  amountNpr    Float?
+  note         String   @default("")
+  meta         String   @default("{}")
+  createdAt    DateTime @default(now())
+  actor        User     @relation("adminAuditActor", fields: [actorId], references: [id], onDelete: Cascade)
+  target       User?    @relation("adminAuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([action, createdAt])
+}
+
+model LoaderProfile {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  businessName  String
+  phone         String
+  area          String   @default("")
+  wholesaleRate Float    @default(100)
+  retailRate    Float    @default(120)
+  stockCoins    Int      @default(0)
+  soldCoins     Int      @default(0)
+  earnedNpr     Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// A money loader buying coin stock from the platform owner.
+model LoaderOrder {
+  id          String   @id @default(cuid())
+  loaderId    String
+  coins       Int
+  amountNpr   Float
+  status      String   @default("pending")
+  note        String   @default("")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  loader      User     @relation("loaderOrders", fields: [loaderId], references: [id], onDelete: Cascade)
+
+  @@index([loaderId, createdAt])
+}
+
+/// A money loader selling coins to a buyer after taking cash.
+model CoinSale {
+  id        String   @id @default(cuid())
+  loaderId  String
+  buyerId   String
+  coins     Int
+  amountNpr Float
+  status    String   @default("pending")
+  note      String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  loader    User     @relation("coinSaleLoader", fields: [loaderId], references: [id], onDelete: Cascade)
+  buyer     User     @relation("coinSaleBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+
+  @@index([loaderId, createdAt])
+  @@index([buyerId, createdAt])
+}
+
+/// Cash settled between the owner and a money loader.
+model LoaderSettlement {
+  id          String   @id @default(cuid())
+  loaderId    String
+  direction   String
+  amountNpr   Float
+  note        String   @default("")
+  status      String   @default("completed")
+  createdById String?
+  createdAt   DateTime @default(now())
+  loader      User     @relation(fields: [loaderId], references: [id], onDelete: Cascade)
+
+  @@index([loaderId, createdAt])
+}
+
+model MonetizationApplication {
+  id           String    @id @default(cuid())
+  userId       String
+  tier         String    @default("rising")
+  status       String    @default("pending")
+  note         String    @default("")
+  decisionNote String    @default("")
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy   User?     @relation("monetizationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  kind      String   @default("block")
+  createdAt DateTime @default(now())
+  blocker   User     @relation("blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId, kind])
+}
+
+/// Media bytes stored in the database. Used on hosts with an ephemeral disk
+/// (for example a free Render web service) so uploads survive restarts.
+model MediaObject {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  mime      String
+  kind      String   @default("image")
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

@@ -1,0 +1,1010 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  BadgeCheck,
+  Banknote,
+  Building2,
+  Check,
+  Coins,
+  Flag,
+  Landmark,
+  Package,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  Avatar,
+  Button,
+  EmptyState,
+  GlassCard,
+  PageHeader,
+  PageLoader,
+  Tabs,
+} from '../components/ui';
+import {
+  useAdminAction,
+  useAdminAgencies,
+  useAdminAudit,
+  useAdminDisputes,
+  useAdminGifts,
+  useAdminLoaderOrders,
+  useAdminLoaders,
+  useAdminLoaderSettlements,
+  useAdminMembers,
+  useAdminMonetization,
+  useAdminOverview,
+  useAdminProductReports,
+  useAdminWithdrawals,
+} from '../lib/queries';
+import type { AdminMember } from '../lib/types';
+import { cn, formatDate, formatNpr, mediaUrl, statusClass, timeAgo } from '../lib/utils';
+import { useAuthStore } from '../store/auth';
+import { toast } from '../store/toast';
+
+type AdminTab =
+  | 'overview'
+  | 'withdrawals'
+  | 'monetization'
+  | 'agencies'
+  | 'loaders'
+  | 'moderation'
+  | 'ledger';
+
+export default function Admin() {
+  const user = useAuthStore((state) => state.user);
+
+  if (user && user.role !== 'admin') {
+    return (
+      <EmptyState
+        icon={<ShieldCheck size={24} />}
+        title="Admins only"
+        description="This console is limited to Sathi staff accounts."
+        action={
+          <Link to="/" className="btn btn-primary">
+            Back home
+          </Link>
+        }
+      />
+    );
+  }
+
+  return <AdminConsole />;
+}
+
+function AdminConsole() {
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const overview = useAdminOverview();
+  const withdrawals = useAdminWithdrawals();
+  const monetization = useAdminMonetization();
+  const agencies = useAdminAgencies();
+  const loaders = useAdminLoaders();
+  const loaderOrders = useAdminLoaderOrders();
+  const settlements = useAdminLoaderSettlements();
+  const reports = useAdminProductReports();
+  const disputes = useAdminDisputes();
+  const action = useAdminAction();
+
+  const pendingWithdrawals = (withdrawals.data?.withdrawals || []).filter((item) => item.status === 'pending');
+  const pendingMonetization = (monetization.data?.applications || []).filter((item) => item.status === 'pending');
+  const pendingLoaders = (loaders.data?.loaders || []).filter((item) => item.status === 'pending');
+  const moderationCount = (reports.data?.reports.length || 0) + (disputes.data?.disputes.length || 0);
+
+  const reviewWithdrawal = async (id: string, status: 'approved' | 'rejected') => {
+    if (!window.confirm(`${status === 'approved' ? 'Approve' : 'Reject'} this withdrawal?`)) return;
+    let note: string | undefined;
+    if (status === 'rejected') {
+      const input = window.prompt('Reason for rejection (shared with the member, and the money is refunded):');
+      if (input === null) return;
+      note = input.trim() || undefined;
+    }
+    try {
+      await action.mutateAsync({ path: `/admin/withdrawals/${id}`, body: { status, note } });
+      toast.success(`Withdrawal ${status}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const reviewMonetization = async (
+    id: string,
+    status: 'approved' | 'rejected',
+    currentTier: string,
+  ) => {
+    const note = window.prompt(
+      status === 'rejected'
+        ? 'Reason for rejection (shown to the creator):'
+        : 'Approval note for the creator (optional):',
+    );
+    if (note === null) return;
+    if (status === 'rejected' && !note.trim()) {
+      toast.error('Add a short reason so the creator knows what to improve.');
+      return;
+    }
+    let tier: string | undefined;
+    if (status === 'approved') {
+      const input = window.prompt('Approve at which tier? rising, active or professional', currentTier);
+      if (input === null) return;
+      tier = input.trim().toLowerCase();
+      if (!['rising', 'active', 'professional'].includes(tier)) {
+        toast.error('Tier must be rising, active or professional.');
+        return;
+      }
+    }
+    try {
+      await action.mutateAsync({
+        path: `/admin/monetization/${id}`,
+        body: { status, note: note.trim(), tier },
+      });
+      toast.success(`Application ${status}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const verifyAgency = async (id: string, verified: boolean) => {
+    try {
+      await action.mutateAsync({ path: `/admin/agencies/${id}`, body: { verified } });
+      toast.success(verified ? 'Agency verified.' : 'Agency verification removed.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const setLoaderStatus = async (id: string, status: 'approved' | 'suspended' | 'pending') => {
+    try {
+      await action.mutateAsync({ path: `/admin/loaders/${id}`, body: { status } });
+      toast.success(`Loader ${status}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const giveStock = async (id: string, name: string) => {
+    const input = window.prompt(`How many coins of stock for ${name}? (steps of 100)`);
+    if (!input) return;
+    const coins = Number(input);
+    if (!Number.isFinite(coins) || coins < 100 || coins % 100 !== 0) {
+      toast.error('Enter a whole number of coins in steps of 100.');
+      return;
+    }
+    try {
+      await action.mutateAsync({
+        path: `/admin/loaders/${id}/stock`,
+        method: 'post',
+        body: { coins, note: 'Admin stock delivery' },
+      });
+      toast.success(`${coins.toLocaleString()} coins added to ${name}'s stock.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const settle = async (id: string, direction: 'loader_to_owner' | 'owner_to_loader') => {
+    const input = window.prompt(
+      direction === 'loader_to_owner' ? 'Cash the loader paid Sathi (NPR):' : 'Cash Sathi paid the loader (NPR):',
+    );
+    if (!input) return;
+    const amountNpr = Number(input);
+    if (!Number.isFinite(amountNpr) || amountNpr <= 0) {
+      toast.error('Enter a valid amount.');
+      return;
+    }
+    try {
+      await action.mutateAsync({
+        path: '/admin/loader-settlements',
+        method: 'post',
+        body: { loaderId: id, direction, amountNpr },
+      });
+      toast.success('Settlement recorded.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const resolveReport = async (id: string, decision: 'dismiss' | 'remove') => {
+    if (!window.confirm(decision === 'remove' ? 'Remove this listing?' : 'Dismiss this report?')) return;
+    try {
+      await action.mutateAsync({ path: `/admin/product-reports/${id}`, body: { action: decision } });
+      toast.success(decision === 'remove' ? 'Listing removed.' : 'Report dismissed.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const resolveDispute = async (id: string, decision: 'refund' | 'release') => {
+    if (!window.confirm(decision === 'refund' ? 'Refund the buyer and close this dispute?' : 'Release escrow to the seller?')) return;
+    try {
+      await action.mutateAsync({ path: `/orders/${id}/resolve`, method: 'post', body: { action: decision } });
+      toast.success(decision === 'refund' ? 'Buyer refunded.' : 'Escrow released to the seller.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <div className="animate-fade-up">
+      <PageHeader
+        title="Admin console"
+        subtitle="Payouts, creators, agencies and money loaders."
+        action={
+          <Link to="/settings" className="btn btn-cream px-3 py-2 text-[0.72rem]">
+            Settings
+          </Link>
+        }
+      />
+
+      <Tabs
+        value={tab}
+        onChange={(value) => setTab(value)}
+        items={[
+          { key: 'overview', label: 'Overview' },
+          { key: 'withdrawals', label: 'Payouts', badge: pendingWithdrawals.length },
+          { key: 'monetization', label: 'Creators', badge: pendingMonetization.length },
+          { key: 'agencies', label: 'Agencies' },
+          { key: 'loaders', label: 'Loaders', badge: pendingLoaders.length },
+          { key: 'moderation', label: 'Moderation', badge: moderationCount },
+          { key: 'ledger', label: 'Ledger' },
+        ]}
+      />
+
+      {tab === 'overview' && (
+        <div className="mt-3 space-y-3">
+          {overview.isLoading && <PageLoader label="Loading overview" />}
+          {overview.data && (
+            <>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  { label: 'Members', value: overview.data.users.toLocaleString(), icon: Users, tone: 'bg-[#2f8b5e]/15 text-[#1f6b4a]' },
+                  { label: 'Posts', value: overview.data.posts.toLocaleString(), icon: Sparkles, tone: 'bg-[#3a7bd5]/15 text-[#2a5fa8]' },
+                  { label: 'Revenue', value: formatNpr(overview.data.revenue), icon: Banknote, tone: 'bg-[#e8bd58]/22 text-[#8a5a00]' },
+                  { label: 'Coins sold', value: overview.data.coinsSold.toLocaleString(), icon: Coins, tone: 'bg-[#8e6bd5]/12 text-[#5a3fa8]' },
+                ].map((card) => (
+                  <GlassCard key={card.label} className="p-3">
+                    <span className={cn('flex h-8 w-8 items-center justify-center rounded-lg', card.tone)}>
+                      <card.icon size={15} />
+                    </span>
+                    <p className="mt-1.5 truncate font-display text-[1.05rem] font-extrabold leading-none">{card.value}</p>
+                    <p className="mt-0.5 text-[0.6rem] font-bold uppercase tracking-wide text-[var(--ink-muted)]">{card.label}</p>
+                  </GlassCard>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  { label: 'Pending payouts', value: overview.data.pendingWithdrawals, icon: Landmark, tab: 'withdrawals' as AdminTab },
+                  { label: 'Creator reviews', value: overview.data.pendingMonetization, icon: BadgeCheck, tab: 'monetization' as AdminTab },
+                  { label: 'Pending loaders', value: overview.data.pendingLoaders, icon: Store, tab: 'loaders' as AdminTab },
+                  { label: 'Agencies', value: overview.data.agencies, icon: Building2, tab: 'agencies' as AdminTab },
+                ].map((card) => (
+                  <button
+                    key={card.label}
+                    onClick={() => setTab(card.tab)}
+                    className="glass card p-3 text-left transition hover:bg-white/45"
+                  >
+                    <card.icon size={15} className="text-[var(--ink-soft)]" />
+                    <p className="mt-1.5 font-display text-[1.1rem] font-extrabold leading-none">{card.value}</p>
+                    <p className="mt-0.5 text-[0.6rem] font-bold uppercase tracking-wide text-[var(--ink-muted)]">{card.label}</p>
+                  </button>
+                ))}
+              </div>
+
+              <GlassCard className="p-4">
+                <h2 className="section-title mb-2 text-[1.02rem]">Revenue by type</h2>
+                {!Object.keys(overview.data.revenueByKind).length && (
+                  <p className="py-3 text-center text-xs text-[var(--ink-muted)]">No completed coin orders yet.</p>
+                )}
+                <div className="space-y-2">
+                  {Object.entries(overview.data.revenueByKind).map(([kind, value]) => {
+                    const total = Math.max(1, overview.data!.revenue);
+                    return (
+                      <div key={kind} className="flex items-center gap-2">
+                        <span className="w-20 flex-none text-[0.7rem] font-semibold capitalize">{kind}</span>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#0b2318]/8">
+                          <div className="h-full rounded-full bg-gradient-to-r from-[#7ac943] to-[#2f8b5e]" style={{ width: `${Math.round((value / total) * 100)}%` }} />
+                        </div>
+                        <span className="w-24 flex-none text-right text-[0.68rem] font-bold">{formatNpr(value)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </GlassCard>
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === 'withdrawals' && (
+        <div className="mt-3 space-y-2">
+          {withdrawals.isLoading && <PageLoader label="Loading payouts" />}
+          {!withdrawals.isLoading && !withdrawals.data?.withdrawals.length && (
+            <EmptyState icon={<Landmark size={22} />} title="No withdrawal requests" description="Creator payout requests will appear here." />
+          )}
+          {withdrawals.data?.withdrawals.map((item) => (
+            <GlassCard key={item.id} className="p-3">
+              <div className="flex items-center gap-2.5">
+                <Avatar src={item.user.avatar} name={item.user.name} size="sm" verified={item.user.verified} />
+                <div className="min-w-0 flex-1">
+                  <Link to={`/u/${item.user.handle}`} className="truncate text-[0.82rem] font-bold hover:underline">
+                    {item.user.name}
+                  </Link>
+                  <p className="text-[0.64rem] text-[var(--ink-muted)]">
+                    @{item.user.handle} · {item.method === 'bank' ? 'Bank' : 'Wallet'} {item.account} · {timeAgo(item.createdAt)}
+                  </p>
+                  {item.reference && (
+                    <p className="mt-0.5 text-[0.62rem] font-semibold text-[#0f6b46]">
+                      Ref {item.reference}
+                      {item.reviewedBy ? ` · reviewed by @${item.reviewedBy.handle}` : ''}
+                    </p>
+                  )}
+                  {item.note && (
+                    <p className="mt-0.5 rounded-md bg-white/30 px-1.5 py-0.5 text-[0.62rem] text-[#8a5a00]">{item.note}</p>
+                  )}
+                </div>
+                <div className="text-right">
+                  <p className="text-[0.86rem] font-extrabold">{formatNpr(item.amount)}</p>
+                  <span className={statusClass(item.status)}>{item.status}</span>
+                </div>
+              </div>
+              {item.status === 'pending' && (
+                <div className="mt-2 flex gap-1.5">
+                  <Button
+                    size="sm"
+                    className="flex-1 px-2 py-1.5 text-[0.7rem]"
+                    loading={action.isPending}
+                    onClick={() => reviewWithdrawal(item.id, 'approved')}
+                  >
+                    <Check size={13} /> Approve & pay
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    className="flex-1 px-2 py-1.5 text-[0.7rem]"
+                    loading={action.isPending}
+                    onClick={() => reviewWithdrawal(item.id, 'rejected')}
+                  >
+                    <X size={13} /> Reject & refund
+                  </Button>
+                </div>
+              )}
+            </GlassCard>
+          ))}
+        </div>
+      )}
+
+      {tab === 'monetization' && (
+        <div className="mt-3 space-y-2">
+          {monetization.isLoading && <PageLoader label="Loading applications" />}
+          {!monetization.isLoading && !monetization.data?.applications.length && (
+            <EmptyState icon={<BadgeCheck size={22} />} title="No applications" description="Creator monetization applications will appear here." />
+          )}
+          {monetization.data?.applications.map((application) => (
+            <GlassCard key={application.id} className="p-3">
+              <div className="flex items-center gap-2.5">
+                <Avatar src={application.user.avatar} name={application.user.name} size="sm" verified={application.user.verified} />
+                <div className="min-w-0 flex-1">
+                  <Link to={`/u/${application.user.handle}`} className="truncate text-[0.82rem] font-bold hover:underline">
+                    {application.user.name}
+                  </Link>
+                  <p className="text-[0.64rem] text-[var(--ink-muted)]">
+                    @{application.user.handle} · {application.tier} · {formatDate(application.createdAt)}
+                  </p>
+                </div>
+                <span className={statusClass(application.status)}>{application.status}</span>
+              </div>
+              {application.note && (
+                <p className="mt-1.5 rounded-lg bg-white/30 px-2 py-1.5 text-[0.68rem] leading-snug text-[var(--ink-soft)]">
+                  {application.note}
+                </p>
+              )}
+              {application.decisionNote && (
+                <p className="mt-1.5 rounded-lg bg-[#0f6b46]/8 px-2 py-1.5 text-[0.66rem] leading-snug text-[var(--ink-soft)]">
+                  Decision: {application.decisionNote}
+                  {application.reviewedBy ? ` · ${application.reviewedBy.name}` : ''}
+                </p>
+              )}
+              {application.status === 'pending' && (
+                <div className="mt-2 flex gap-1.5">
+                  <Button size="sm" className="flex-1 px-2 py-1.5 text-[0.7rem]" loading={action.isPending} onClick={() => reviewMonetization(application.id, 'approved', application.tier)}>
+                    <Check size={13} /> Approve
+                  </Button>
+                  <Button size="sm" variant="danger" className="flex-1 px-2 py-1.5 text-[0.7rem]" loading={action.isPending} onClick={() => reviewMonetization(application.id, 'rejected', application.tier)}>
+                    <X size={13} /> Reject
+                  </Button>
+                </div>
+              )}
+            </GlassCard>
+          ))}
+        </div>
+      )}
+
+      {tab === 'agencies' && (
+        <div className="mt-3 space-y-2">
+          {agencies.isLoading && <PageLoader label="Loading agencies" />}
+          {agencies.data?.agencies.map((agency) => (
+            <GlassCard key={agency.id} className="flex items-center gap-2.5 p-3">
+              {agency.logo ? (
+                <img src={mediaUrl(agency.logo)} alt="" className="h-10 w-10 flex-none rounded-xl object-cover" />
+              ) : (
+                <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-white/40">
+                  <Building2 size={17} />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1 truncate text-[0.82rem] font-bold">
+                  {agency.name} {agency.verified && <BadgeCheck size={13} className="text-[#2a5fa8]" />}
+                </p>
+                <p className="truncate text-[0.64rem] text-[var(--ink-muted)]">
+                  Owner {agency.owner.name} · {agency.points.toLocaleString()} pts · {agency.membersCount} members
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant={agency.verified ? 'soft' : 'primary'}
+                className="px-2.5 py-1.5 text-[0.68rem]"
+                loading={action.isPending}
+                onClick={() => verifyAgency(agency.id, !agency.verified)}
+              >
+                {agency.verified ? 'Unverify' : 'Verify'}
+              </Button>
+            </GlassCard>
+          ))}
+          {!agencies.isLoading && !agencies.data?.agencies.length && (
+            <EmptyState icon={<Building2 size={22} />} title="No agencies yet" description="Creator teams will appear here." />
+          )}
+        </div>
+      )}
+
+      {tab === 'loaders' && (
+        <div className="mt-3 space-y-3">
+          {loaders.isLoading && <PageLoader label="Loading money loaders" />}
+          {!loaders.isLoading && !loaders.data?.loaders.length && (
+            <EmptyState
+              icon={<Store size={22} />}
+              title="No money loaders yet"
+              description="Members who apply to sell coins will appear here for approval."
+            />
+          )}
+
+          {loaders.data?.loaders.map((loader) => (
+            <GlassCard key={loader.id} className="p-3">
+              <div className="flex items-center gap-2.5">
+                <Avatar src={loader.avatar} name={loader.name} size="sm" verified={false} />
+                <div className="min-w-0 flex-1">
+                  <Link to={`/u/${loader.handle}`} className="truncate text-[0.82rem] font-bold hover:underline">
+                    {loader.profile?.businessName || loader.name}
+                  </Link>
+                  <p className="truncate text-[0.64rem] text-[var(--ink-muted)]">
+                    @{loader.handle} · {loader.profile?.area || 'Nepal'} · {loader.profile?.phone || loader.email}
+                  </p>
+                </div>
+                <span className={statusClass(loader.status)}>{loader.status}</span>
+              </div>
+
+              <div className="mt-2 grid grid-cols-4 gap-1.5 text-center">
+                {[
+                  { label: 'Stock', value: (loader.profile?.stockCoins || 0).toLocaleString() },
+                  { label: 'Sold', value: (loader.profile?.soldCoins || 0).toLocaleString() },
+                  { label: 'Wholesale', value: formatNpr(loader.profile?.wholesaleRate || 0) },
+                  { label: 'Retail', value: formatNpr(loader.profile?.retailRate || 0) },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-lg bg-white/30 px-1 py-1.5">
+                    <p className="font-display text-[0.8rem] font-extrabold leading-none">{stat.value}</p>
+                    <p className="mt-0.5 text-[0.52rem] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
+                      {stat.label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {loader.status !== 'approved' ? (
+                  <Button
+                    size="sm"
+                    className="px-2 py-1.5 text-[0.68rem]"
+                    loading={action.isPending}
+                    onClick={() => setLoaderStatus(loader.id, 'approved')}
+                  >
+                    <Check size={12} /> Approve
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    className="px-2 py-1.5 text-[0.68rem]"
+                    loading={action.isPending}
+                    onClick={() => setLoaderStatus(loader.id, 'suspended')}
+                  >
+                    <X size={12} /> Suspend
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="soft"
+                  className="px-2 py-1.5 text-[0.68rem]"
+                  disabled={loader.status !== 'approved'}
+                  onClick={() => giveStock(loader.id, loader.profile?.businessName || loader.name)}
+                >
+                  <Package size={12} /> Give stock
+                </Button>
+                <Button
+                  size="sm"
+                  variant="white"
+                  className="px-2 py-1.5 text-[0.68rem]"
+                  onClick={() => settle(loader.id, 'loader_to_owner')}
+                >
+                  <Banknote size={12} /> Loader paid
+                </Button>
+                <Button
+                  size="sm"
+                  variant="white"
+                  className="px-2 py-1.5 text-[0.68rem]"
+                  onClick={() => settle(loader.id, 'owner_to_loader')}
+                >
+                  <Coins size={12} /> Sathi paid
+                </Button>
+              </div>
+            </GlassCard>
+          ))}
+
+          <GlassCard className="p-3">
+            <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+              <Package size={15} /> Stock orders
+            </h2>
+            {!loaderOrders.data?.orders.length && (
+              <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No stock orders yet.</p>
+            )}
+            <div className="space-y-1.5">
+              {loaderOrders.data?.orders.map((order) => (
+                <div key={order.id} className="flex items-center gap-2 rounded-xl bg-white/30 px-2.5 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[0.76rem] font-bold">
+                      {order.loader?.name || 'Loader'} · {order.coins.toLocaleString()} coins
+                    </p>
+                    <p className="text-[0.6rem] text-[var(--ink-muted)]">
+                      {formatNpr(order.amountNpr)} · {formatDate(order.createdAt)}
+                    </p>
+                  </div>
+                  <span className={statusClass(order.status)}>{order.status}</span>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+
+          <GlassCard className="p-3">
+            <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+              <Banknote size={15} /> Cash settlements
+            </h2>
+            {!settlements.data?.settlements.length && (
+              <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No settlements yet.</p>
+            )}
+            <div className="space-y-1.5">
+              {settlements.data?.settlements.map((settlement) => (
+                <div key={settlement.id} className="flex items-center gap-2 rounded-xl bg-white/30 px-2.5 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[0.76rem] font-bold">
+                      {settlement.loader?.name || 'Loader'} ·{' '}
+                      {settlement.direction === 'loader_to_owner' ? 'paid Sathi' : 'was paid by Sathi'}
+                    </p>
+                    <p className="text-[0.6rem] text-[var(--ink-muted)]">
+                      {settlement.note || 'Settlement'} · {formatDate(settlement.createdAt)}
+                    </p>
+                  </div>
+                  <p className="text-[0.76rem] font-extrabold">{formatNpr(settlement.amountNpr)}</p>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {tab === 'moderation' && (
+        <div className="mt-3 space-y-3">
+          <GlassCard className="p-3">
+            <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+              <Flag size={15} /> Reported listings
+            </h2>
+            {reports.isLoading && <PageLoader label="Loading reports" />}
+            {!reports.isLoading && !reports.data?.reports.length && (
+              <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No open listing reports.</p>
+            )}
+            <div className="space-y-2">
+              {reports.data?.reports.map((report) => (
+                <div key={report.id} className="rounded-xl bg-white/30 p-2.5">
+                  <div className="flex items-center gap-2">
+                    {report.product.image ? (
+                      <img src={mediaUrl(report.product.image)} alt="" className="h-10 w-10 flex-none rounded-lg object-cover" />
+                    ) : (
+                      <span className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-white/40">
+                        <Package size={16} />
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <Link to={`/marketplace/${report.product.id}`} className="block truncate text-[0.78rem] font-bold hover:underline">
+                        {report.product.title}
+                      </Link>
+                      <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                        @{report.product.seller.handle} · reported by @{report.reporter.handle} · {timeAgo(report.createdAt)}
+                      </p>
+                    </div>
+                    <span className="status-pill status-pending capitalize">{report.reason.replace('_', ' ')}</span>
+                  </div>
+                  {report.details && (
+                    <p className="mt-1.5 rounded-lg bg-white/35 px-2 py-1 text-[0.68rem]">{report.details}</p>
+                  )}
+                  <div className="mt-2 flex gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      className="px-2 py-1 text-[0.66rem]"
+                      onClick={() => resolveReport(report.id, 'remove')}
+                    >
+                      <X size={12} /> Remove listing
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="white"
+                      className="px-2 py-1 text-[0.66rem]"
+                      onClick={() => resolveReport(report.id, 'dismiss')}
+                    >
+                      <Check size={12} /> Dismiss
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+
+          <GlassCard className="p-3">
+            <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+              <ShieldCheck size={15} /> Escrow disputes
+            </h2>
+            {!disputes.data?.disputes.length && (
+              <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No disputed orders.</p>
+            )}
+            <div className="space-y-2">
+              {disputes.data?.disputes.map((dispute) => (
+                <div key={dispute.id} className="rounded-xl bg-white/30 p-2.5">
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Link to={`/marketplace/orders/${dispute.id}`} className="block truncate text-[0.78rem] font-bold hover:underline">
+                        {dispute.productTitle || 'Marketplace order'}
+                      </Link>
+                      <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                        buyer @{dispute.buyer.handle} · seller {dispute.seller ? `@${dispute.seller.handle}` : 'unknown'} · {timeAgo(dispute.createdAt)}
+                      </p>
+                    </div>
+                    <span className="flex items-center gap-1 text-[0.72rem] font-extrabold text-[#0f6b46]">
+                      <Coins size={12} /> {dispute.amountCoins.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      className="px-2 py-1 text-[0.66rem]"
+                      onClick={() => resolveDispute(dispute.id, 'refund')}
+                    >
+                      <X size={12} /> Refund buyer
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="white"
+                      className="px-2 py-1 text-[0.66rem]"
+                      onClick={() => resolveDispute(dispute.id, 'release')}
+                    >
+                      <Check size={12} /> Release to seller
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {tab === 'ledger' && <LedgerPanel />}
+
+      <p className="mt-4 flex items-center justify-center gap-1.5 text-[0.64rem] text-white/60">
+        <ShieldCheck size={11} /> Admin actions are logged and notify the member.
+      </p>
+    </div>
+  );
+}
+
+function LedgerPanel() {
+  const audit = useAdminAudit(150);
+  const gifts = useAdminGifts();
+  const action = useAdminAction();
+
+  const [query, setQuery] = useState('');
+  const members = useAdminMembers(query);
+  const [selected, setSelected] = useState<AdminMember | null>(null);
+  const [coinAmount, setCoinAmount] = useState('');
+  const [coinNote, setCoinNote] = useState('');
+  const [nprAmount, setNprAmount] = useState('');
+  const [nprNote, setNprNote] = useState('');
+
+  const [giftName, setGiftName] = useState('');
+  const [giftEmoji, setGiftEmoji] = useState('🎁');
+  const [giftPrice, setGiftPrice] = useState('50');
+
+  const adjustCoins = async () => {
+    if (!selected) return;
+    try {
+      const result = await action.mutateAsync({
+        path: `/admin/members/${selected.id}/coins`,
+        method: 'post',
+        body: { amount: Number(coinAmount), note: coinNote.trim() },
+      });
+      toast.success('Coin balance updated.');
+      setSelected({ ...selected, coins: (result as unknown as { coins: number }).coins });
+      setCoinAmount('');
+      setCoinNote('');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const adjustNpr = async () => {
+    if (!selected) return;
+    try {
+      const result = await action.mutateAsync({
+        path: `/admin/members/${selected.id}/balance`,
+        method: 'post',
+        body: { amount: Number(nprAmount), note: nprNote.trim() },
+      });
+      toast.success('NPR balance updated.');
+      setSelected({ ...selected, balance: (result as unknown as { balance: number }).balance });
+      setNprAmount('');
+      setNprNote('');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const createGift = async () => {
+    try {
+      await action.mutateAsync({
+        path: '/admin/gifts',
+        method: 'post',
+        body: { name: giftName.trim(), emoji: giftEmoji.trim(), price: Number(giftPrice) },
+      });
+      toast.success('Gift added to the catalogue.');
+      setGiftName('');
+      setGiftEmoji('🎁');
+      setGiftPrice('50');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const toggleGift = async (id: string, active: boolean) => {
+    try {
+      await action.mutateAsync({ path: `/admin/gifts/${id}`, body: { active } });
+      toast.success(active ? 'Gift enabled.' : 'Gift disabled.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-3">
+      <GlassCard className="p-3">
+        <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+          <Users size={15} /> Member balances
+        </h2>
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)]" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search by name, @handle or email"
+            className="field pl-8"
+          />
+        </div>
+        {query.trim().length > 0 && (
+          <div className="mt-2 space-y-1.5">
+            {members.isLoading && <p className="py-2 text-center text-xs text-[var(--ink-muted)]">Searching…</p>}
+            {!members.isLoading && !members.data?.members.length && (
+              <p className="py-2 text-center text-xs text-[var(--ink-muted)]">No member matches that search.</p>
+            )}
+            {members.data?.members.map((member) => (
+              <button
+                key={member.id}
+                onClick={() => setSelected(member)}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left transition',
+                  selected?.id === member.id ? 'bg-[#2f8b5e]/15' : 'bg-white/30 hover:bg-white/50',
+                )}
+              >
+                <Avatar src={member.avatar} name={member.name} size="sm" verified={member.verified} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[0.78rem] font-bold">{member.name}</p>
+                  <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">@{member.handle}</p>
+                </div>
+                <div className="text-right text-[0.66rem] font-semibold">
+                  <p className="flex items-center justify-end gap-1">
+                    <Coins size={11} /> {member.coins.toLocaleString()}
+                  </p>
+                  <p className="text-[var(--ink-muted)]">{formatNpr(member.balance)}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selected && (
+          <div className="mt-3 space-y-3 rounded-xl bg-white/40 p-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[0.8rem] font-bold">
+                Adjusting @{selected.handle}
+              </p>
+              <button onClick={() => setSelected(null)} className="text-[var(--ink-muted)]">
+                <X size={15} />
+              </button>
+            </div>
+            <p className="text-[0.64rem] text-[var(--ink-muted)]">
+              Coins {selected.coins.toLocaleString()} · Wallet {formatNpr(selected.balance)}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-[0.62rem] font-extrabold uppercase tracking-widest text-[var(--ink-muted)]">Coins (+ / −)</label>
+                <input
+                  type="number"
+                  value={coinAmount}
+                  onChange={(event) => setCoinAmount(event.target.value)}
+                  className="field"
+                  placeholder="e.g. 100 or -50"
+                />
+                <input
+                  value={coinNote}
+                  onChange={(event) => setCoinNote(event.target.value)}
+                  className="field"
+                  placeholder="Reason for the ledger"
+                  maxLength={300}
+                />
+                <Button
+                  size="sm"
+                  full
+                  loading={action.isPending}
+                  disabled={!coinAmount || Number(coinAmount) === 0 || coinNote.trim().length < 3}
+                  onClick={adjustCoins}
+                >
+                  Adjust coins
+                </Button>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[0.62rem] font-extrabold uppercase tracking-widest text-[var(--ink-muted)]">NPR balance (+ / −)</label>
+                <input
+                  type="number"
+                  value={nprAmount}
+                  onChange={(event) => setNprAmount(event.target.value)}
+                  className="field"
+                  placeholder="e.g. 500 or -200"
+                />
+                <input
+                  value={nprNote}
+                  onChange={(event) => setNprNote(event.target.value)}
+                  className="field"
+                  placeholder="Reason for the ledger"
+                  maxLength={300}
+                />
+                <Button
+                  size="sm"
+                  full
+                  variant="soft"
+                  loading={action.isPending}
+                  disabled={!nprAmount || Number(nprAmount) === 0 || nprNote.trim().length < 3}
+                  onClick={adjustNpr}
+                >
+                  Adjust NPR
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </GlassCard>
+
+      <GlassCard className="p-3">
+        <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+          <Sparkles size={15} /> Gift catalogue
+        </h2>
+        <div className="grid grid-cols-[1fr_4rem_5rem] gap-1.5">
+          <input
+            value={giftName}
+            onChange={(event) => setGiftName(event.target.value)}
+            className="field"
+            placeholder="Gift name"
+            maxLength={40}
+          />
+          <input
+            value={giftEmoji}
+            onChange={(event) => setGiftEmoji(event.target.value)}
+            className="field text-center"
+            placeholder="🎁"
+            maxLength={16}
+          />
+          <input
+            type="number"
+            min={10}
+            value={giftPrice}
+            onChange={(event) => setGiftPrice(event.target.value)}
+            className="field"
+            placeholder="Coins"
+          />
+        </div>
+        <Button
+          size="sm"
+          className="mt-1.5"
+          loading={action.isPending}
+          disabled={giftName.trim().length < 2 || !giftEmoji.trim() || Number(giftPrice) < 10}
+          onClick={createGift}
+        >
+          <Plus size={13} /> Add gift
+        </Button>
+        <div className="mt-2 space-y-1">
+          {gifts.data?.gifts.map((gift) => (
+            <div key={gift.id} className="flex items-center gap-2 rounded-lg bg-white/30 px-2 py-1.5">
+              <span className="text-[1.1rem]">{gift.emoji}</span>
+              <div className="min-w-0 flex-1">
+                <p className={cn('truncate text-[0.76rem] font-bold', !gift.active && 'opacity-50')}>{gift.name}</p>
+                <p className="text-[0.6rem] text-[var(--ink-muted)]">
+                  {gift.price.toLocaleString()} coins · {gift._count?.transactions || 0} sent
+                  {!gift.active ? ' · disabled' : ''}
+                </p>
+              </div>
+              {gift.key !== 'custom' && (
+                <Button
+                  size="sm"
+                  variant={gift.active ? 'white' : 'soft'}
+                  className="px-2 py-1 text-[0.64rem]"
+                  onClick={() => toggleGift(gift.id, !gift.active)}
+                >
+                  {gift.active ? 'Disable' : 'Enable'}
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+
+      <GlassCard className="p-3">
+        <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+          <ShieldCheck size={15} /> Audit trail
+        </h2>
+        {audit.isLoading && <PageLoader label="Loading audit trail" />}
+        {!audit.isLoading && !audit.data?.entries.length && (
+          <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No admin actions logged yet.</p>
+        )}
+        <div className="space-y-1">
+          {audit.data?.entries.map((entry) => (
+            <div key={entry.id} className="rounded-lg bg-white/30 px-2 py-1.5">
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-[#0b2318]/8 px-1.5 py-0.5 text-[0.56rem] font-extrabold uppercase tracking-wide text-[#145538]">
+                  {entry.action}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[0.62rem] text-[var(--ink-muted)]">
+                  {entry.actor ? `@${entry.actor.handle}` : 'system'}
+                  {entry.target ? ` → @${entry.target.handle}` : ''} · {timeAgo(entry.createdAt)}
+                </span>
+                {entry.amountCoins ? (
+                  <span className="flex items-center gap-0.5 text-[0.66rem] font-bold text-[#0f6b46]">
+                    <Coins size={10} /> {entry.amountCoins}
+                  </span>
+                ) : entry.amountNpr ? (
+                  <span className="text-[0.66rem] font-bold text-[#0f6b46]">{formatNpr(entry.amountNpr)}</span>
+                ) : null}
+              </div>
+              {entry.note && <p className="mt-0.5 text-[0.62rem] text-[var(--ink-soft)]">{entry.note}</p>}
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
