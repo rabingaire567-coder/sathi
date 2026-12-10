@@ -103,9 +103,13 @@ export function createWebTokenClient(
 export async function nativeGoogleSignIn(clientId: string): Promise<string> {
   const { SocialLogin } = await import('@capgo/capacitor-social-login');
   await SocialLogin.initialize({ google: { webClientId: clientId } });
+  // Do not pass custom `scopes` here: @capgo/capacitor-social-login rejects
+  // custom scopes on Android unless MainActivity implements its offline helper
+  // interface. The plugin always requests openid + email + profile by default,
+  // which is exactly what the backend needs to verify the ID token.
   const result = await SocialLogin.login({
     provider: 'google',
-    options: { scopes: ['email', 'profile'] },
+    options: {},
   });
   const idToken = (result as { result?: { idToken?: string | null } })?.result?.idToken;
   if (!idToken) {
