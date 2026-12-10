@@ -7,7 +7,6 @@ import {
   Coins,
   Eye,
   EyeOff,
-  Gift,
   LockKeyhole,
   Mail,
   ShieldCheck,
@@ -85,16 +84,6 @@ export default function Login() {
     } finally {
       setGoogleLoading(false);
     }
-  };
-
-  const fillDemo = (kind: 'creator' | 'admin') => {    if (kind === 'creator') {
-      setEmail('rabin@sathi.app');
-      setPassword('Sathi@123');
-    } else {
-      setEmail('admin@sathi.app');
-      setPassword('Admin@123');
-    }
-    setError('');
   };
 
   return (
@@ -191,7 +180,7 @@ export default function Login() {
                   <button
                     type="button"
                     onClick={() =>
-                      toast.info('Password reset is handled by support. Message @demo from Help & About.')
+                      toast.info('Password reset is handled by support. Open Help & About to contact us.')
                     }
                     className="mb-1 text-[0.7rem] font-bold text-[#0f6b46] hover:underline"
                   >
@@ -266,36 +255,6 @@ export default function Login() {
               <Link to="/register" className="font-bold text-[#0f6b46] hover:underline">
                 Create an account
               </Link>
-            </p>
-          </GlassCard>
-
-          <GlassCard className="mt-3 p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="flex items-center gap-1.5 text-[0.72rem] font-extrabold uppercase tracking-wide text-[var(--ink-muted)]">
-                <Gift size={13} /> Demo accounts
-              </p>
-              <span className="rounded-full bg-[#f6d98f]/80 px-2 py-0.5 text-[0.58rem] font-extrabold uppercase tracking-wide text-[#4c3510]">
-                Sandbox
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => fillDemo('creator')}
-                className="rounded-xl border border-white/50 bg-white/30 px-2.5 py-2 text-left transition hover:bg-white/45"
-              >
-                <p className="text-[0.72rem] font-bold">Creator</p>
-                <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">rabin@sathi.app</p>
-              </button>
-              <button
-                onClick={() => fillDemo('admin')}
-                className="rounded-xl border border-white/50 bg-white/30 px-2.5 py-2 text-left transition hover:bg-white/45"
-              >
-                <p className="text-[0.72rem] font-bold">Admin</p>
-                <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">admin@sathi.app</p>
-              </button>
-            </div>
-            <p className="mt-2 text-[0.62rem] leading-snug text-[var(--ink-muted)]">
-              Tap a card to fill the form. Creator password <b>Sathi@123</b> · Admin <b>Admin@123</b>.
             </p>
           </GlassCard>
         </div>
