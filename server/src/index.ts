@@ -126,8 +126,21 @@ app.get('/download/sathi.apk', (_req, res) => {
     const apk = fs
       .readdirSync(releaseDir)
       .filter((name) => /^sathi-\d+\.\d+\.\d+-online\.apk$/.test(name))
-      .map((name) => ({ name, time: fs.statSync(path.join(releaseDir, name)).mtimeMs }))
-      .sort((a, b) => b.time - a.time)[0];
+      .map((name) => ({
+        name,
+        version: name
+          .replace(/^sathi-/, '')
+          .replace(/-online\.apk$/, '')
+          .split('.')
+          .map(Number),
+      }))
+      .sort((a, b) => {
+        for (let i = 0; i < 3; i += 1) {
+          const diff = (b.version[i] ?? 0) - (a.version[i] ?? 0);
+          if (diff !== 0) return diff;
+        }
+        return 0;
+      })[0];
     if (!apk) return res.status(404).json({ error: 'APK is not available yet.' });
     res.download(path.join(releaseDir, apk.name), apk.name);
   } catch {
