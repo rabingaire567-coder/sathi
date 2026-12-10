@@ -110,19 +110,23 @@ Open <http://localhost:4000>. Unknown routes fall back to the SPA.
 
 ## Share the demo app
 
-The signed Android build talks to a public HTTPS backend, so it works on any network.
+Live, always-on public instance (free Render web service + free Postgres):
 
-```text
-APK: https://sathidemo.loca.lt/download/sathi.apk
-```
+| | |
+| --- | --- |
+| Web app | <https://sathi-r34l.onrender.com> |
+| Android APK | <https://sathi-r34l.onrender.com/download/sathi.apk> |
+| Version | 1.1.2 (versionCode 7) |
+| Setup guide | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) |
 
-The tunnel link only answers while the development PC is on;
-`scripts/keep-demo-online.ps1` restarts the API and tunnel automatically if either stops.
+The APK is signed, bundled with its own web assets and talks to the public API, so it
+works on mobile data anywhere; the PC does not need to be on. The free instance sleeps
+after 15 minutes without traffic, so the first visit can take ~1 minute to wake.
 
-For an always-on public instance with **no credit card**, deploy the free Render +
-Neon stack described in [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md).
-Render sleeps after 15 minutes idle, so the first visit can take ~1 minute to wake;
-point the APK at the deployed URL before sharing it.
+Google sign-in on the web needs `https://sathi-r34l.onrender.com` in the OAuth client's
+authorized JavaScript origins (see `docs/GOOGLE_SIGNIN.md`); email/password login works
+without any Google setup. The old LAN/tunnel build is still described in
+[docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
 
 ---
 

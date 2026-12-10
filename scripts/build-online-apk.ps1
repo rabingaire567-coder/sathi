@@ -11,7 +11,7 @@
 param(
   [Parameter(Mandatory = $true)]
   [string]$ApiUrl,
-  [string]$Version = '1.1.1'
+  [string]$Version = '1.1.2'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,10 +63,16 @@ for ($attempt = 1; $attempt -le 5 -and -not $built; $attempt++) {
   Clear-Path (Join-Path $android 'app\build\intermediates\incremental\packageRelease')
 
   Push-Location $android
+  # Gradle writes progress to stderr, and $ErrorActionPreference = 'Stop' would
+  # abort the loop on that harmless output. Keep the exit code instead.
+  $previousEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
   & $gradlew assembleDebug assembleRelease bundleRelease --no-daemon *> $log
+  $gradleExit = $LASTEXITCODE
+  $ErrorActionPreference = $previousEap
   Pop-Location
-  if (Select-String -Path $log -Pattern 'BUILD SUCCESSFUL' -Quiet) { $built = $true }
-  else { Write-Host "Gradle attempt $attempt failed, retrying..."; Start-Sleep -Seconds 4 }
+  if ($gradleExit -eq 0 -and (Select-String -Path $log -Pattern 'BUILD SUCCESSFUL' -Quiet)) { $built = $true }
+  else { Write-Host "Gradle attempt $attempt failed (exit $gradleExit), retrying..."; Start-Sleep -Seconds 4 }
 }
 if (-not $built) { throw "Gradle build failed. See $log" }
 

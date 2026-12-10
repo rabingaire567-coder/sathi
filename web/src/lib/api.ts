@@ -8,7 +8,8 @@ import { isNativePlatform } from './platform';
  * (or VITE_NATIVE_API_URL for native-only builds).
  */
 const NATIVE_API_URL =
-  (import.meta.env.VITE_NATIVE_API_URL as string | undefined) || 'http://192.168.1.72:4000/api';
+  (import.meta.env.VITE_NATIVE_API_URL as string | undefined) ||
+  'https://sathi-r34l.onrender.com/api';
 const rawBase =
   (import.meta.env.VITE_API_URL as string | undefined) ||
   (isNativePlatform() ? NATIVE_API_URL : '/api');

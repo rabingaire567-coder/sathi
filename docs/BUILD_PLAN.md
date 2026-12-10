@@ -17,7 +17,7 @@ Rule: finish a module, test it for real, report, then wait for the next command.
 | 11 | Wallet, gifts & coins | ✅ done |
 | 12 | Agency, monetization & analytics | ✅ done |
 | 13 | Admin dashboard | ✅ done |
-| 14 | Production hardening & public deploy | 🟡 free Render path ready; VPS waiting on access |
+| 14 | Production hardening & public deploy | ✅ done (free Render + Postgres live, APK 1.1.2) |
 | 15 | Frontend — money loader screens and post-signup flow | ✅ done |
 
 ## Step 1 — Foundation (done)

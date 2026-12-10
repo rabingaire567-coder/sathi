@@ -1,5 +1,9 @@
 # Online demo build (works on any network)
 
+> **New (1.1.2):** the app now points at a free always-on Render instance,
+> `https://sathi-r34l.onrender.com`. The tunnel described below is kept only as a
+> local fallback. See `docs/RENDER_FREE_DEPLOY.md` for the public deployment.
+
 The LAN APK only works on the same Wi-Fi as the development PC. For a build that works
 on mobile data and on other people's phones, the backend is exposed through a public
 HTTPS tunnel and the app is compiled with that URL.

@@ -6,72 +6,62 @@ without your PC being on, using only free plans:
 | Piece | Service | Cost | Card needed |
 | --- | --- | --- | --- |
 | App + API + web + media route | [Render](https://render.com) free web service | $0 | No |
-| PostgreSQL database | [Neon](https://neon.tech) free plan | $0 | No |
+| PostgreSQL database | Render free Postgres (256 MB) | $0 | No |
 | HTTPS + domain | `https://sathi-xxxx.onrender.com` | $0 | No |
 | Uploaded media | `MediaObject` table inside Postgres | $0 | No |
 
-`render.yaml` in the repository root describes the whole deployment, so Render
-can create it in one click.
+`render.yaml` in the repository root describes the whole deployment: one web
+service plus one free database. Render reads it and creates both.
 
 ## Honest limits of the free plan
 
 - **The app sleeps after 15 minutes without traffic.** The next visit takes
-  30–60 seconds to wake it. Everything else is normal afterwards. Step 5 keeps
+  30–60 seconds to wake it. Everything else is normal afterwards. Step 4 keeps
   it awake for free.
 - **750 free instance hours per month** on Render — one always-on service is
   ~730 hours, so keep a single service.
-- **Neon free**: 0.5 GB storage and a small compute unit. Plenty for testing.
+- **The free database expires 30 days after creation** and is limited to
+  256 MB. Before it expires, either upgrade that database ($7/month) or create a
+  free [Neon](https://neon.tech) project and change `DATABASE_URL`. Everything
+  else (accounts, posts, coins) lives in that database.
 - **Uploads are limited to 25 MB** while media lives in the database
   (`MEDIA_STORAGE=db`). Local and VPS/Docker installs keep the 80 MB limit.
 - **Media is not a CDN.** Images and reels are streamed from the API. Fine for
   testing; move to Cloud Storage + a VPS before a real launch.
-- Render's free filesystem is ephemeral, which is exactly why uploads go to
-  Postgres here. The demo images shipped in `server/uploads/seed` are served
-  from the deployed code, so the seeded feed always looks complete.
+- Render's free filesystem is ephemeral, which is why uploads go to Postgres.
+  The demo images in `server/uploads/seed` are served from the deployed code, so
+  the seeded feed always looks complete.
 
-## 1. Put the code on GitHub
+## 1. Code on GitHub
 
-Only needed once. A private repository is fine — Render can read it after you
-install the Render GitHub app.
+The repository is already public:
+<https://github.com/rabingaire567-coder/sathi>
 
-```powershell
-git init
-git add .
-git commit -m "Sathi 1.1.2"
-gh repo create sathi --private --source . --remote origin --push
-```
+Any push to `main` triggers a new deploy (`autoDeploy: true`).
 
-## 2. Create the free database (Neon)
+## 2. Deploy on Render
 
-1. Open <https://console.neon.tech> and sign in with GitHub (no card).
-2. **Create project** → name `sathi`, region **Singapore** (closest to Nepal).
-3. Copy the **connection string**. It looks like:
+The current instance was created through the Render API:
 
-   ```
-   postgresql://neondb_owner:xxxx@ep-cool-name-ap-southeast-1.aws.neon.tech/neondb?sslmode=require
-   ```
+| Resource | Name | Plan / region | Notes |
+| --- | --- | --- | --- |
+| Web service | `sathi` | free / Singapore | `https://sathi-r34l.onrender.com` |
+| Postgres | `sathi-db` | free / Singapore | `DATABASE_URL` is set on the service |
 
-4. Keep it for the next step. Useful Neon settings: enable **Scale to zero**
-   (default) and leave the pooled connection off — the API uses a single pool of
-   five connections.
+To recreate it from scratch on a new account:
 
-## 3. Deploy on Render
+1. Sign in at <https://dashboard.render.com> (GitHub, Google or email — no card).
+2. **New → Blueprint** and choose the `sathi` repository.
+3. Render reads `render.yaml`, shows one web service and one database.
+4. Click **Apply**. The first build takes 5–10 minutes.
 
-1. Open <https://dashboard.render.com> and sign in with GitHub (no card).
-2. **New → Blueprint**.
-3. Choose the repository you pushed. Render finds `render.yaml`.
-4. It asks for **DATABASE_URL** → paste the Neon string from step 2.
-5. **Apply**. The first build takes 5–10 minutes (installs dependencies,
-   builds the API and the React app, generates the Postgres Prisma client).
-6. When the deploy is live, open the URL shown at the top, e.g.
-   `https://sathi-a1b2.onrender.com`. The demo accounts exist after the first
-   start:
+The demo accounts exist after the first start:
 
-   | Role | Email | Password |
-   | --- | --- | --- |
-   | Creator | `rabin@sathi.app` | `Sathi@123` |
-   | Admin | `admin@sathi.app` | `Admin@123` |
-   | Member | `sita@sathi.app` | `Sathi@123` |
+| Role | Email | Password |
+| --- | --- | --- |
+| Creator | `rabin@sathi.app` | `Sathi@123` |
+| Admin | `admin@sathi.app` | `Admin@123` |
+| Member | `sita@sathi.app` | `Sathi@123` |
 
 The API uses `RENDER_EXTERNAL_URL` automatically for `PUBLIC_URL`, CORS and
 Socket.IO, so nothing has to be edited by hand.
@@ -84,7 +74,9 @@ curl https://YOUR-APP.onrender.com/api/health
 
 `database` should say `postgresql`, `storage` should say `db`.
 
-## 4. Allow Google sign-in from the new URL
+## 3. Allow Google sign-in from the new URL
+
+The web app also works with email + password. To enable the Google button:
 
 In **Google Cloud Console → APIs & Services → Credentials → Sathi Web (Web
 application) → Authorized JavaScript origins**, add:
@@ -103,7 +95,7 @@ Save, wait 5–10 minutes, then test in an incognito window. Also check
 
 More detail: `docs/GOOGLE_SIGNIN.md`.
 
-## 5. Keep the app awake (optional, free)
+## 4. Keep the app awake (optional, free)
 
 Render sleeps after 15 minutes idle. A free uptime pinger removes the cold
 start:
@@ -112,33 +104,38 @@ start:
 2. New cron job → URL `https://YOUR-APP.onrender.com/api/health` → every
    **10 minutes**.
 
-## 6. Build the public APK (1.1.2)
+## 5. Build the public APK
 
-The APK must point at the new URL, not the tunnel:
+The APK must point at the public URL, not a tunnel:
 
 ```powershell
-# 1. Point the native build at the public API
-$env:VITE_NATIVE_API_URL = "https://YOUR-APP.onrender.com/api"
-
-# 2. Build + sync + sign
-powershell -ExecutionPolicy Bypass -File scripts\build-online-apk.ps1 -Version 1.1.2
+powershell -ExecutionPolicy Bypass -File scripts\build-online-apk.ps1 `
+  -ApiUrl https://YOUR-APP.onrender.com -Version 1.1.2
 ```
 
-Then install `release/sathi-1.1.2-online.apk` on a phone using mobile data and
-check: register/login, upload a photo, send a message, open the wallet.
+That produces `release/sathi-1.1.2-online.apk` (versionCode 7) and copies it to
+the Desktop. Install it on a phone using mobile data and check: login, upload a
+photo, send a message, open the wallet.
 
-The APK is also downloadable from the deployed site at
-`https://YOUR-APP.onrender.com/download/sathi.apk` when the file exists in
-`release/`.
+Publish it for testers with a public GitHub release:
+
+```powershell
+gh release create v1.1.2 release/sathi-1.1.2-online.apk release/sathi-1.1.2-online.aab `
+  --title "Sathi 1.1.2" --notes "Public test build. API: https://YOUR-APP.onrender.com"
+```
+
+Then share the asset link:
+`https://github.com/rabingaire567-coder/sathi/releases/download/v1.1.2/sathi-1.1.2-online.apk`
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 | --- | --- |
-| First request takes ~1 minute | Free service was asleep. Expected; see step 5. |
+| First request takes ~1 minute | Free service was asleep. Expected; see step 4. |
 | `Application failed to respond` on first deploy | Build still running, or the start command failed. Open **Logs** in Render. |
-| `Can't reach database server` | `DATABASE_URL` missing `?sslmode=require`, or Neon project is suspended (open the Neon console once). |
-| Google: "origin not registered" | Step 4 not done, or you opened a different URL (e.g. the old tunnel). |
+| `Can't reach database server` | Database deleted/expired, or `DATABASE_URL` points at a removed instance. |
+| `The database is already in sync` on every start | Normal; `prisma db push` is idempotent. |
+| Google: "origin not registered" | Step 3 not done, or you opened a different URL. |
 | Google: "Access blocked" | Consent screen is in Testing and the account is not a test user. |
 | Uploads fail above 25 MB | Expected in `MEDIA_STORAGE=db` mode. |
 | Images in old posts are broken | Those files were uploaded to the previous host's disk. Re-upload, or move media to Cloud Storage. |
@@ -148,4 +145,4 @@ The APK is also downloadable from the deployed site at
 The same codebase runs on a VPS with Docker Compose and Caddy
 (`docs/VPS_DEPLOY.md`). On a VPS set `MEDIA_STORAGE=local` (or configure
 `GCS_BUCKET`), use the bundled Postgres, and the app has no sleep, no 25 MB
-upload cap and no 0.5 GB database limit.
+upload cap and no 256 MB database limit.
