@@ -29,6 +29,11 @@ export const env = {
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    // Capacitor WebView origins (Android uses https://localhost, iOS uses
+    // capacitor://localhost). Native builds call the public API cross-origin,
+    // so these must be allowed on every deployment, not just locally.
+    'https://localhost',
+    'capacitor://localhost',
     // Hosts that hand the app its own public URL (Render, Railway) are always
     // same-origin, so allow them without extra configuration.
     process.env.PUBLIC_URL,
