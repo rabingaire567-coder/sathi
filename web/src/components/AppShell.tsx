@@ -183,6 +183,7 @@ export function AppShell() {
     const onNotificationNew = (payload: NotificationEvent) => {
       queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-verifications'] });
       if (document.visibilityState !== 'visible') return;
       const actor = payload.actor || null;
       pushPopup({
@@ -202,6 +203,7 @@ export function AppShell() {
     const onNotificationChanged = () => {
       queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-verifications'] });
     };
 
     socket.on('message:new', onMessageNew);

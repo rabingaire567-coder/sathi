@@ -912,7 +912,7 @@ adminRouter.get(
 
 adminRouter.get(
   '/members',
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const q = String(req.query.q || '').trim();
     const role = String(req.query.role || '').trim();
     const members = await prisma.user.findMany({
@@ -946,7 +946,13 @@ adminRouter.get(
       orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
       take: 200,
     });
-    res.json({ members });
+    const canSeeEmail = req.userRole === 'admin';
+    res.json({
+      members: members.map(({ email, ...member }) => ({
+        ...member,
+        email: canSeeEmail ? email : '',
+      })),
+    });
   }),
 );
 
