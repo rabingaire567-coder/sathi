@@ -18,6 +18,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Star,
   Store,
   TrendingUp,
   Wallet,
@@ -42,6 +43,7 @@ import {
   useCoinRequests,
   useCoinTransactions,
   useCoinTransfers,
+  useRateCoinSale,
   useTransferCoins,
   useWallet,
   useWithdraw,
@@ -68,6 +70,7 @@ export default function Earnings() {
   const coins = useCoinTransactions();
   const history = useCoinHistory();
   const requests = useCoinRequests();
+  const rate = useRateCoinSale();
   const cancelRequest = useCancelCoinRequest();
   const withdraw = useWithdraw();
   const transfers = useCoinTransfers();
@@ -599,19 +602,55 @@ export default function Earnings() {
             )}
             <div className="space-y-1.5">
               {history.data?.purchases.map((sale) => (
-                <div key={sale.id} className="flex items-center gap-2 rounded-xl bg-white/30 px-2.5 py-2">
-                  <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-[#0b2318]/8">
-                    <CoinIcon size={15} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[0.78rem] font-bold">
-                      {sale.coins.toLocaleString()} coins from {sale.loader?.businessName || 'a money loader'}
-                    </p>
-                    <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
-                      {formatNpr(sale.amountNpr)} · {formatDate(sale.createdAt)}
-                    </p>
+                <div key={sale.id} className="rounded-xl bg-white/30 px-2.5 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-[#0b2318]/8">
+                      <CoinIcon size={15} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[0.78rem] font-bold">
+                        {sale.coins.toLocaleString()} coins from {sale.loader?.businessName || 'a money loader'}
+                      </p>
+                      <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                        {formatNpr(sale.amountNpr)} · {formatDate(sale.createdAt)}
+                      </p>
+                    </div>
+                    <span className={statusClass(sale.status)}>{sale.status}</span>
                   </div>
-                  <span className={statusClass(sale.status)}>{sale.status}</span>
+                  <div className="mt-1.5 flex items-center justify-between gap-2 pl-10">
+                    <div className="flex items-center gap-0.5">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          disabled={Boolean(sale.rating) || rate.isPending}
+                          onClick={() =>
+                            rate.mutate(
+                              { id: sale.id, rating: star },
+                              {
+                                onSuccess: () => toast.success('Thanks! Your rating helps other buyers.'),
+                                onError: (error) => toast.error((error as Error).message),
+                              },
+                            )
+                          }
+                          aria-label={`Rate ${star} star${star === 1 ? '' : 's'}`}
+                          className="p-0.5 disabled:cursor-default"
+                        >
+                          <Star
+                            size={13}
+                            className={cn(
+                              sale.rating && star <= sale.rating
+                                ? 'fill-[#e8bd58] text-[#e8bd58]'
+                                : 'text-[var(--ink-muted)]',
+                            )}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[0.6rem] text-[var(--ink-muted)]">
+                      {sale.rating ? `You rated ${sale.rating}/5` : 'Rate this loader'}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>

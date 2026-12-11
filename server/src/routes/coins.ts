@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../prisma';
 import { requireAuth, type AuthRequest } from '../auth';
-import { asyncHandler, containsText, HttpError, notify, validate } from '../utils';
+import { asyncHandler, containsText, HttpError, notify, parseJson, validate } from '../utils';
 
 export const coinsRouter = Router();
 
@@ -22,6 +22,9 @@ export const COIN_PACKAGES = [
 const COIN_STEP = 100;
 const MIN_COINS = 100;
 const MAX_COINS = 100000;
+const MIN_LOADER_STOCK_REQUEST = 100;
+const MAX_LOADER_STOCK_REQUEST = 5000;
+const ADMIN_STOCK_PAYMENT_KEY = 'loader_stock_payment';
 
 /** NPR for a number of coins at a rate expressed per 100 coins. */
 export function nprForCoins(coins: number, ratePer100: number): number {
@@ -32,7 +35,57 @@ function normalizeHandle(value: string): string {
   return value.trim().replace(/^@/, '').toLowerCase();
 }
 
-function loaderView(profile: any, user: any) {
+type LoaderStats = {
+  rating: number | null;
+  ratingCount: number;
+  salesCount: number;
+};
+
+/**
+ * Public loader reputation. Points/stock stay private: the directory only
+ * exposes the average rating and how many completed sales a loader has.
+ */
+async function loadersStats(loaderIds: string[]) {
+  const stats = new Map<string, LoaderStats>();
+  if (!loaderIds.length) return stats;
+
+  const [sales, reviews] = await Promise.all([
+    prisma.coinSale.groupBy({
+      by: ['loaderId'],
+      where: { loaderId: { in: loaderIds }, status: 'completed' },
+      _count: { _all: true },
+    }),
+    prisma.coinSale.findMany({
+      where: { loaderId: { in: loaderIds }, status: 'completed', rating: { not: null } },
+      select: { loaderId: true, rating: true },
+    }),
+  ]);
+
+  for (const row of sales) {
+    stats.set(row.loaderId, {
+      rating: null,
+      ratingCount: 0,
+      salesCount: row._count._all,
+    });
+  }
+  const totals = new Map<string, { sum: number; count: number }>();
+  for (const review of reviews) {
+    if (!review.rating) continue;
+    const current = totals.get(review.loaderId) || { sum: 0, count: 0 };
+    current.sum += review.rating;
+    current.count += 1;
+    totals.set(review.loaderId, current);
+  }
+  for (const [loaderId, total] of totals) {
+    const entry = stats.get(loaderId) || { rating: null, ratingCount: 0, salesCount: 0 };
+    entry.rating = Math.round((total.sum / total.count) * 10) / 10;
+    entry.ratingCount = total.count;
+    stats.set(loaderId, entry);
+  }
+  return stats;
+}
+
+function loaderView(profile: any, user: any, stats?: LoaderStats) {
   return {
     id: user.id,
     loaderCode: user.loaderCode,
@@ -44,9 +97,11 @@ function loaderView(profile: any, user: any) {
     phone: profile.phone,
     area: profile.area,
     retailRate: profile.retailRate,
-    wholesaleRate: profile.wholesaleRate,
-    stockCoins: profile.stockCoins,
-    soldCoins: profile.soldCoins,
+    paymentQr: profile.paymentQr || '',
+    paymentNote: profile.paymentNote || '',
+    rating: stats?.rating ?? null,
+    ratingCount: stats?.ratingCount ?? 0,
+    salesCount: stats?.salesCount ?? 0,
   };
 }
 
@@ -132,12 +187,14 @@ coinsRouter.get('/coins/config', (_req, res) => {
 coinsRouter.get(
   '/coins/loaders',
   requireAuth,
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const q = String(req.query.q || '').trim();
     const area = String(req.query.area || '').trim();
 
     const profiles = await prisma.loaderProfile.findMany({
       where: {
+        // A loader who wants coins for themselves must buy from another loader.
+        userId: { not: req.userId! },
         user: { is: { loaderStatus: 'approved' } },
         ...(area ? { area: containsText(area) } : {}),
         ...(q
@@ -157,7 +214,19 @@ coinsRouter.get(
       take: 50,
     });
 
-    res.json({ loaders: profiles.map((profile) => loaderView(profile, profile.user)) });
+    const stats = await loadersStats(profiles.map((profile) => profile.userId));
+    // The 1.1.6 Android bundle still reads stockCoins in its old buy sheet.
+    // Native requests keep the field until users update; the web API and the
+    // new UI never expose loader point balances publicly.
+    const nativeApp = /^https:\/\/localhost$|^capacitor:\/\/localhost$/.test(
+      String(req.header('origin') || ''),
+    );
+    res.json({
+      loaders: profiles.map((profile) => ({
+        ...loaderView(profile, profile.user, stats.get(profile.userId)),
+        ...(nativeApp ? { stockCoins: profile.stockCoins } : {}),
+      })),
+    });
   }),
 );
 
@@ -215,6 +284,8 @@ coinsRouter.post(
         area: loader.loaderProfile.area,
         phone: loader.loaderProfile.phone,
         amountNpr,
+        qr: loader.loaderProfile.paymentQr || '',
+        paymentNote: loader.loaderProfile.paymentNote || '',
       },
     });
   }),
@@ -559,16 +630,129 @@ coinsRouter.get(
     });
     if (!user) throw new HttpError(404, 'Account not found.');
 
-    const pendingRequests = await prisma.coinSale.count({
-      where: { loaderId: user.id, status: 'pending' },
-    });
+    const [pendingRequests, pendingStockRequests, stats] = await Promise.all([
+      prisma.coinSale.count({ where: { loaderId: user.id, status: 'pending' } }),
+      prisma.loaderOrder.count({ where: { loaderId: user.id, status: 'pending' } }),
+      loadersStats([user.id]),
+    ]);
 
     res.json({
       status: user.loaderStatus,
       loaderCode: user.loaderCode,
       profile: user.loaderProfile,
       pendingRequests,
+      pendingStockRequests,
+      stats: stats.get(user.id) || { rating: null, ratingCount: 0, salesCount: 0 },
     });
+  }),
+);
+
+const loaderProfileSchema = z.object({
+  paymentQr: z.string().trim().max(500).optional(),
+  paymentNote: z.string().trim().max(200).optional(),
+});
+
+coinsRouter.patch(
+  '/loader/profile',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(loaderProfileSchema, req.body);
+    const profile = await prisma.loaderProfile.findUnique({ where: { userId: req.userId! } });
+    if (!profile) throw new HttpError(404, 'Send a money loader application first.');
+
+    const updated = await prisma.loaderProfile.update({
+      where: { userId: req.userId! },
+      data: {
+        ...(body.paymentQr !== undefined ? { paymentQr: body.paymentQr } : {}),
+        ...(body.paymentNote !== undefined ? { paymentNote: body.paymentNote } : {}),
+      },
+    });
+    res.json({ profile: updated });
+  }),
+);
+
+coinsRouter.get(
+  '/loader/stock-payment',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const loader = await approvedLoader(req.userId!);
+    const setting = await prisma.platformSetting.findUnique({
+      where: { key: ADMIN_STOCK_PAYMENT_KEY },
+    });
+    const payment = parseJson<{ qr?: string; note?: string }>(setting?.value, {});
+    res.json({
+      qr: payment.qr || '',
+      note: payment.note || '',
+      minCoins: MIN_LOADER_STOCK_REQUEST,
+      maxCoins: MAX_LOADER_STOCK_REQUEST,
+      wholesaleRate: loader.loaderProfile!.wholesaleRate,
+    });
+  }),
+);
+
+const stockRequestSchema = z.object({
+  coins: z.coerce
+    .number()
+    .int()
+    .min(MIN_LOADER_STOCK_REQUEST, `Minimum is ${MIN_LOADER_STOCK_REQUEST} points.`)
+    .max(MAX_LOADER_STOCK_REQUEST, `You can request at most ${MAX_LOADER_STOCK_REQUEST} points at a time.`)
+    .refine((value) => value % COIN_STEP === 0, `Points must be in steps of ${COIN_STEP}.`),
+  note: z.string().trim().max(200).optional(),
+});
+
+coinsRouter.post(
+  '/loader/orders',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const loader = await approvedLoader(req.userId!);
+    const body = validate(stockRequestSchema, req.body);
+    const profile = loader.loaderProfile!;
+    const amountNpr = nprForCoins(body.coins, profile.wholesaleRate);
+
+    const order = await prisma.loaderOrder.create({
+      data: {
+        loaderId: loader.id,
+        coins: body.coins,
+        amountNpr,
+        status: 'pending',
+        note: body.note || '',
+      },
+    });
+
+    const admins = await prisma.user.findMany({
+      where: { role: 'admin' },
+      select: { id: true },
+    });
+    await Promise.all(
+      admins.map((admin) =>
+        notify({
+          userId: admin.id,
+          actorId: loader.id,
+          type: 'coins',
+          text: `${profile.businessName} paid and requested ${body.coins.toLocaleString()} points (NPR ${amountNpr.toLocaleString()}).`,
+          link: '/admin',
+        }),
+      ),
+    );
+
+    res.status(201).json({ order });
+  }),
+);
+
+coinsRouter.post(
+  '/loader/orders/:id/cancel',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const loader = await approvedLoader(req.userId!);
+    const order = await prisma.loaderOrder.findFirst({
+      where: { id: req.params.id, loaderId: loader.id, status: 'pending' },
+    });
+    if (!order) throw new HttpError(404, 'Pending stock request not found.');
+    await prisma.loaderOrder.update({
+      where: { id: order.id },
+      data: { status: 'cancelled' },
+    });
+    res.json({ ok: true });
   }),
 );
 
@@ -644,17 +828,15 @@ coinsRouter.post(
         loaderName: loader.loaderProfile!.businessName,
       });
 
-      await tx.notification.create({
-        data: {
-          userId: buyer.id,
-          actorId: loader.id,
-          type: 'coins',
-          text: `${body.coins} coins added by ${loader.loaderProfile!.businessName}.`,
-          link: '/wallet',
-        },
-      });
-
       return sale;
+    });
+
+    await notify({
+      userId: buyer.id,
+      actorId: loader.id,
+      type: 'coins',
+      text: `${body.coins} coins added by ${loader.loaderProfile!.businessName}.`,
+      link: '/wallet',
     });
 
     res.status(201).json({ sale: result, buyer: { id: buyer.id, name: buyer.name, handle: buyer.handle } });
@@ -713,16 +895,14 @@ coinsRouter.post(
         wholesaleRate: profile.wholesaleRate,
         loaderName: profile.businessName,
       });
+    });
 
-      await tx.notification.create({
-        data: {
-          userId: sale.buyerId,
-          actorId: loader.id,
-          type: 'coins',
-          text: `${sale.coins} coins added by ${profile.businessName}.`,
-          link: '/wallet',
-        },
-      });
+    await notify({
+      userId: sale.buyerId,
+      actorId: loader.id,
+      type: 'coins',
+      text: `${sale.coins} coins added by ${profile.businessName}.`,
+      link: '/wallet',
     });
 
     res.json({ ok: true });
@@ -742,6 +922,38 @@ coinsRouter.post(
     if (!sale) throw new HttpError(404, 'Request not found.');
     if (sale.status !== 'pending') throw new HttpError(409, 'This request can no longer be cancelled.');
     await prisma.coinSale.update({ where: { id: sale.id }, data: { status: 'cancelled' } });
+    res.json({ ok: true });
+  }),
+);
+
+const ratingSchema = z.object({
+  rating: z.coerce.number().int().min(1).max(5),
+  note: z.string().trim().max(200).optional(),
+});
+
+coinsRouter.post(
+  '/coins/requests/:id/rating',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(ratingSchema, req.body);
+    const sale = await prisma.coinSale.findFirst({
+      where: { id: req.params.id, buyerId: req.userId!, status: 'completed' },
+      include: { buyer: true },
+    });
+    if (!sale) throw new HttpError(404, 'Completed purchase not found.');
+    if (sale.rating) throw new HttpError(409, 'You already rated this purchase.');
+
+    await prisma.coinSale.update({
+      where: { id: sale.id },
+      data: { rating: body.rating, ratingNote: body.note || '', ratedAt: new Date() },
+    });
+    await notify({
+      userId: sale.loaderId,
+      actorId: sale.buyerId,
+      type: 'coins',
+      text: `${sale.buyer.name} rated you ${body.rating}/5 after buying ${sale.coins.toLocaleString()} coins.`,
+      link: '/money-loader',
+    });
     res.json({ ok: true });
   }),
 );

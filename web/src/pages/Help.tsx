@@ -31,7 +31,7 @@ const faqs = [
   },
   {
     q: 'How do I buy coins?',
-    a: 'Open Earnings or Gifts and tap Buy coins. Choose an approved money loader near you, request coins, then pay the loader in cash. The loader credits coins to your wallet instantly. Sathi never takes card or wallet details.',
+    a: 'Open Earnings or Gifts and tap Buy coins. Choose an approved money loader, scan their payment QR, pay the exact amount outside the app, then send the request. The loader checks the payment and taps Send to credit your coins instantly. Sathi never takes card or wallet details.',
   },
   {
     q: 'When do withdrawals arrive?',

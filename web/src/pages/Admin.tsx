@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -8,10 +8,13 @@ import {
   Clock,
   Coins,
   Flag,
+  ImagePlus,
   Landmark,
   Package,
   Plus,
+  QrCode,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
   Store,
@@ -22,6 +25,7 @@ import {
   Avatar,
   Button,
   EmptyState,
+  Field,
   GlassCard,
   PageHeader,
   PageLoader,
@@ -34,6 +38,7 @@ import {
   useAdminDisputes,
   useAdminGifts,
   useAdminLoaderOrders,
+  useAdminLoaderSettings,
   useAdminLoaders,
   useAdminLoaderSettlements,
   useAdminMembers,
@@ -42,8 +47,9 @@ import {
   useAdminProductReports,
   useAdminVerifications,
   useAdminWithdrawals,
+  useUpload,
 } from '../lib/queries';
-import type { AdminMember, AdminVerificationRequest } from '../lib/types';
+import type { AdminMember, AdminVerificationRequest, LoaderOrder } from '../lib/types';
 import { cn, formatDate, formatNpr, mediaUrl, statusClass, timeAgo } from '../lib/utils';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
@@ -208,6 +214,33 @@ function AdminConsole() {
         body: { loaderId: id, direction, amountNpr },
       });
       toast.success('Settlement recorded.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const deliverOrder = async (order: LoaderOrder) => {
+    const name = order.loader?.name || 'this loader';
+    if (
+      !window.confirm(
+        `Send ${order.coins.toLocaleString()} points to ${name}? Only do this after checking the ${formatNpr(order.amountNpr)} payment.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await action.mutateAsync({ path: `/admin/loader-orders/${order.id}`, body: { status: 'delivered' } });
+      toast.success(`${order.coins.toLocaleString()} points sent to ${name}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const cancelOrder = async (order: LoaderOrder) => {
+    if (!window.confirm('Cancel this point request?')) return;
+    try {
+      await action.mutateAsync({ path: `/admin/loader-orders/${order.id}`, body: { status: 'cancelled' } });
+      toast.success('Point request cancelled.');
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -449,6 +482,8 @@ function AdminConsole() {
 
       {tab === 'loaders' && (
         <div className="mt-3 space-y-3">
+          <LoaderPaymentSettingsCard />
+
           {loaders.isLoading && <PageLoader label="Loading money loaders" />}
           {!loaders.isLoading && !loaders.data?.loaders.length && (
             <EmptyState
@@ -541,23 +576,55 @@ function AdminConsole() {
 
           <GlassCard className="p-3">
             <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
-              <Package size={15} /> Stock orders
+              <Package size={15} /> Loader point requests
             </h2>
             {!loaderOrders.data?.orders.length && (
               <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No stock orders yet.</p>
             )}
             <div className="space-y-1.5">
               {loaderOrders.data?.orders.map((order) => (
-                <div key={order.id} className="flex items-center gap-2 rounded-xl bg-white/30 px-2.5 py-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[0.76rem] font-bold">
-                      {order.loader?.name || 'Loader'} · {order.coins.toLocaleString()} coins
-                    </p>
-                    <p className="text-[0.6rem] text-[var(--ink-muted)]">
-                      {formatNpr(order.amountNpr)} · {formatDate(order.createdAt)}
-                    </p>
+                <div
+                  key={order.id}
+                  className={cn(
+                    'rounded-xl bg-white/30 px-2.5 py-2',
+                    order.status === 'pending' && 'ring-1 ring-[#e8bd58]/60',
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[0.76rem] font-bold">
+                        {order.loader?.name || 'Loader'} · {order.coins.toLocaleString()} points
+                      </p>
+                      <p className="text-[0.6rem] text-[var(--ink-muted)]">
+                        {formatNpr(order.amountNpr)} · {formatDate(order.createdAt)}
+                      </p>
+                      {order.note && (
+                        <p className="mt-0.5 truncate text-[0.6rem] text-[var(--ink-muted)]">{order.note}</p>
+                      )}
+                    </div>
+                    <span className={statusClass(order.status)}>{order.status}</span>
                   </div>
-                  <span className={statusClass(order.status)}>{order.status}</span>
+                  {order.status === 'pending' && (
+                    <div className="mt-1.5 flex gap-1.5">
+                      <Button
+                        size="sm"
+                        className="flex-1 px-2 py-1.5 text-[0.68rem]"
+                        loading={action.isPending}
+                        onClick={() => deliverOrder(order)}
+                      >
+                        <Send size={12} /> Payment received · send points
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="white"
+                        className="px-2 py-1.5 text-[0.68rem]"
+                        loading={action.isPending}
+                        onClick={() => cancelOrder(order)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -600,6 +667,127 @@ function AdminConsole() {
         <ShieldCheck size={11} /> Admin actions are logged and notify the member.
       </p>
     </div>
+  );
+}
+
+function LoaderPaymentSettingsCard() {
+  const settings = useAdminLoaderSettings();
+  const action = useAdminAction();
+  const upload = useUpload();
+  const [qr, setQr] = useState('');
+  const [note, setNote] = useState('');
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (loaded || !settings.data) return;
+    setQr(settings.data.qr);
+    setNote(settings.data.note);
+    setLoaded(true);
+  }, [loaded, settings.data]);
+
+  const save = async (nextQr: string, nextNote: string) => {
+    try {
+      await action.mutateAsync({
+        path: '/admin/loader-settings',
+        body: { qr: nextQr, note: nextNote.trim() },
+      });
+      toast.success('Loader payment QR saved.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const onFile = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose a QR image (JPG, PNG or WEBP).');
+      return;
+    }
+    try {
+      const saved = await upload.mutateAsync(file);
+      setQr(saved.url);
+      await save(saved.url, note);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm('Remove the loader payment QR?')) return;
+    setQr('');
+    await save('', note);
+  };
+
+  return (
+    <GlassCard className="p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="section-title flex items-center gap-1.5 text-[1rem]">
+            <QrCode size={15} /> Loader payment QR
+          </h2>
+          <p className="mt-0.5 text-[0.66rem] text-[var(--ink-muted)]">
+            Loaders scan this QR, pay you outside the app, then request points here. Verify the payment before
+            sending points.
+          </p>
+        </div>
+        <span className="rounded-full bg-[#2f8b5e]/12 px-2 py-1 text-[0.58rem] font-extrabold uppercase tracking-wide text-[#145538]">
+          Admin only
+        </span>
+      </div>
+
+      <div className="mt-2 flex items-center gap-3">
+        {qr ? (
+          <img
+            src={mediaUrl(qr)}
+            alt="Loader payment QR"
+            className="h-28 w-28 flex-none rounded-xl border border-white/70 bg-white object-contain p-1"
+          />
+        ) : (
+          <span className="flex h-28 w-28 flex-none items-center justify-center rounded-xl border border-dashed border-white/70 bg-white/30">
+            <QrCode size={30} className="text-[var(--ink-muted)]" />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <label className="btn btn-soft cursor-pointer px-3 py-2 text-[0.72rem]">
+            <ImagePlus size={14} /> {qr ? 'Replace QR' : 'Upload QR'}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(event) => {
+                void onFile(event.target.files?.[0]);
+                event.target.value = '';
+              }}
+            />
+          </label>
+          {qr && (
+            <button
+              type="button"
+              onClick={() => void remove()}
+              className="mt-1.5 block text-[0.64rem] font-bold text-[#8f2020] underline"
+            >
+              Remove QR
+            </button>
+          )}
+          <p className="mt-1.5 text-[0.6rem] leading-snug text-[var(--ink-muted)]">
+            Upload the QR from your bank, eSewa or Khalti app. Loaders see this on their Money loader page.
+          </p>
+        </div>
+      </div>
+
+      <Field label="Note shown to loaders">
+        <input
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          className="field"
+          placeholder="e.g. eSewa 98XXXXXXXX (Sathi Support)"
+          maxLength={200}
+        />
+      </Field>
+      <Button full loading={action.isPending || upload.isPending} onClick={() => void save(qr, note)}>
+        Save loader payment QR
+      </Button>
+    </GlassCard>
   );
 }
 

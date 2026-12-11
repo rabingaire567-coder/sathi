@@ -455,6 +455,52 @@ adminRouter.patch(
 
 /* ── Money loaders ─────────────────────────────────────────────────────── */
 
+const ADMIN_STOCK_PAYMENT_KEY = 'loader_stock_payment';
+
+const loaderSettingsSchema = z.object({
+  qr: z.string().trim().max(500).optional(),
+  note: z.string().trim().max(200).optional(),
+});
+
+adminRouter.get(
+  '/loader-settings',
+  asyncHandler(async (_req, res) => {
+    const setting = await prisma.platformSetting.findUnique({
+      where: { key: ADMIN_STOCK_PAYMENT_KEY },
+    });
+    const value = parseJson<{ qr?: string; note?: string }>(setting?.value, {});
+    res.json({ qr: value.qr || '', note: value.note || '' });
+  }),
+);
+
+adminRouter.patch(
+  '/loader-settings',
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(loaderSettingsSchema, req.body);
+    const setting = await prisma.platformSetting.findUnique({
+      where: { key: ADMIN_STOCK_PAYMENT_KEY },
+    });
+    const current = parseJson<{ qr?: string; note?: string }>(setting?.value, {});
+    const next = {
+      qr: body.qr !== undefined ? body.qr : current.qr || '',
+      note: body.note !== undefined ? body.note : current.note || '',
+    };
+    await prisma.platformSetting.upsert({
+      where: { key: ADMIN_STOCK_PAYMENT_KEY },
+      create: { key: ADMIN_STOCK_PAYMENT_KEY, value: JSON.stringify(next) },
+      update: { value: JSON.stringify(next) },
+    });
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: 'loader.paymentQr',
+      entity: 'platformSetting',
+      entityId: ADMIN_STOCK_PAYMENT_KEY,
+      meta: { hasQr: Boolean(next.qr), note: next.note },
+    });
+    res.json(next);
+  }),
+);
+
 adminRouter.get(
   '/loaders',
   asyncHandler(async (req, res) => {
@@ -592,14 +638,6 @@ adminRouter.post(
           where: { userId: loader.id },
           data: { stockCoins: { increment: body.coins } },
         });
-        await tx.notification.create({
-          data: {
-            userId: loader.id,
-            type: 'coins',
-            text: `${body.coins} coins added to your loader stock.`,
-            link: '/money-loader',
-          },
-        });
       }
       await logAdminAction(tx, {
         actorId: req.userId!,
@@ -614,6 +652,16 @@ adminRouter.post(
       });
       return created;
     });
+
+    if (body.status === 'delivered') {
+      await notify({
+        userId: loader.id,
+        actorId: req.userId!,
+        type: 'coins',
+        text: `${body.coins.toLocaleString()} points added to your loader stock.`,
+        link: '/money-loader',
+      });
+    }
 
     res.status(201).json({ order });
   }),
@@ -652,23 +700,15 @@ adminRouter.patch(
     if (!order) throw new HttpError(404, 'Order not found.');
 
     if (body.status === 'delivered' && order.status !== 'delivered') {
-      await prisma.$transaction(async (tx) => {
+      const delivered = await prisma.$transaction(async (tx) => {
         const claimed = await tx.loaderOrder.updateMany({
           where: { id: order.id, status: { not: 'delivered' } },
           data: { status: 'delivered' },
         });
-        if (claimed.count === 0) return;
+        if (claimed.count === 0) return false;
         await tx.loaderProfile.update({
           where: { userId: order.loaderId },
           data: { stockCoins: { increment: order.coins } },
-        });
-        await tx.notification.create({
-          data: {
-            userId: order.loaderId,
-            type: 'coins',
-            text: `${order.coins} coins added to your loader stock.`,
-            link: '/money-loader',
-          },
         });
         await logAdminAction(tx, {
           actorId: req.userId!,
@@ -679,7 +719,17 @@ adminRouter.patch(
           amountCoins: order.coins,
           amountNpr: order.amountNpr,
         });
+        return true;
       });
+      if (delivered) {
+        await notify({
+          userId: order.loaderId,
+          actorId: req.userId!,
+          type: 'coins',
+          text: `Payment verified. ${order.coins.toLocaleString()} points added to your loader stock.`,
+          link: '/money-loader',
+        });
+      }
     } else {
       await prisma.loaderOrder.update({ where: { id: order.id }, data: { status: body.status } });
       await logAdminAction(prisma, {

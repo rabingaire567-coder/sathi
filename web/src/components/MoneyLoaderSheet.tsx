@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, Banknote, MapPin, Phone, Sparkles, Store, Wallet } from 'lucide-react';
+import { BadgeCheck, Banknote, MapPin, Phone, QrCode, Sparkles, Star, Store, Wallet } from 'lucide-react';
 import { Button, CoinIcon, EmptyState, Field, GlassCard, InfoBanner, Modal } from './ui';
 import { useCoinLoaders, useCoinsConfig, useRequestCoins } from '../lib/queries';
-import { cn, formatNpr } from '../lib/utils';
+import { cn, formatNpr, mediaUrl } from '../lib/utils';
 import { toast } from '../store/toast';
 
 /**
@@ -31,6 +31,8 @@ export function MoneyLoaderSheet({
     phone: string;
     amountNpr: number;
     coins: number;
+    qr: string;
+    paymentNote: string;
   } | null>(null);
 
   useEffect(() => {
@@ -70,8 +72,10 @@ export function MoneyLoaderSheet({
         phone: result.payTo.phone,
         amountNpr: result.payTo.amountNpr,
         coins: numericCoins,
+        qr: result.payTo.qr,
+        paymentNote: result.payTo.paymentNote,
       });
-      toast.success('Request sent. Pay the loader in cash to receive your coins.');
+      toast.success('Request sent. Scan the QR, pay, and the loader will send your coins.');
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -84,8 +88,8 @@ export function MoneyLoaderSheet({
       title={sent ? 'Pay your money loader' : 'Buy coins with cash'}
       description={
         sent
-          ? 'Show this to your loader. They will confirm the cash and credit your coins.'
-          : 'Choose an approved money loader, pay them in cash, and they will add coins to your wallet.'
+          ? 'Scan the QR, pay the exact amount, and your loader will send the coins.'
+          : 'Choose an approved money loader, scan their QR, pay outside the app, then request the coins.'
       }
       footer={
         sent ? (
@@ -122,12 +126,31 @@ export function MoneyLoaderSheet({
                 <Phone size={12} /> {sent.phone}
               </p>
             )}
+            {sent.qr ? (
+              <div className="mt-2 text-center">
+                <img
+                  src={mediaUrl(sent.qr)}
+                  alt={`Payment QR for ${sent.name}`}
+                  className="mx-auto h-48 w-48 rounded-xl border border-white/60 bg-white object-contain p-1.5"
+                />
+                <p className="mt-1.5 flex items-center justify-center gap-1 text-[0.64rem] font-semibold text-[var(--ink-soft)]">
+                  <QrCode size={12} /> Scan with any bank, eSewa or Khalti app
+                </p>
+                {sent.paymentNote && (
+                  <p className="mt-0.5 text-[0.62rem] text-[var(--ink-muted)]">{sent.paymentNote}</p>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2 rounded-xl bg-white/40 px-2 py-2 text-center text-[0.66rem] text-[var(--ink-muted)]">
+                This loader has not added a payment QR yet. Pay them at the shop.
+              </p>
+            )}
           </GlassCard>
           <InfoBanner tone="info">
             <p className="font-semibold">Your request is pending.</p>
             <p className="mt-0.5 text-[0.68rem] opacity-85">
-              Coins arrive after the loader confirms your cash. You can see the request in Earnings → Receipts and
-              cancel it while it is still pending.
+              After you pay, the loader checks the payment and taps Send. Coins arrive automatically. You can see
+              the request in Earnings → Receipts and cancel it while it is still pending.
             </p>
           </InfoBanner>
         </div>
@@ -175,11 +198,12 @@ export function MoneyLoaderSheet({
                         </p>
                       </div>
                       <span className="flex-none text-right">
-                        <span className="block text-[0.6rem] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
-                          Stock
+                        <span className="flex items-center justify-end gap-0.5 text-[0.7rem] font-extrabold">
+                          <Star size={11} className="fill-[#e8bd58] text-[#e8bd58]" />
+                          {loader.rating ? loader.rating.toFixed(1) : 'New'}
                         </span>
-                        <span className="block text-[0.7rem] font-extrabold">
-                          {loader.stockCoins.toLocaleString()}
+                        <span className="block text-[0.56rem] font-bold uppercase tracking-wide text-[var(--ink-muted)]">
+                          {loader.salesCount} sale{loader.salesCount === 1 ? '' : 's'}
                         </span>
                       </span>
                     </button>
@@ -216,23 +240,44 @@ export function MoneyLoaderSheet({
 
               <div className="flex items-center justify-between rounded-2xl bg-white/35 px-3 py-2.5">
                 <span className="text-[0.7rem] font-semibold text-[var(--ink-soft)]">
-                  Cash to {selected.businessName}
+                  Pay {selected.businessName}
                 </span>
                 <span className="font-display text-[1.1rem] font-extrabold text-[#0f6b46]">{formatNpr(amountNpr)}</span>
               </div>
+
+              {selected.paymentQr ? (
+                <div className="rounded-2xl border border-[#2f8b5e]/20 bg-white/40 p-3 text-center">
+                  <p className="flex items-center justify-center gap-1.5 text-[0.68rem] font-bold text-[#145538]">
+                    <QrCode size={13} /> Scan and pay {formatNpr(amountNpr)}
+                  </p>
+                  <img
+                    src={mediaUrl(selected.paymentQr)}
+                    alt={`Payment QR for ${selected.businessName}`}
+                    className="mx-auto mt-2 h-44 w-44 rounded-xl border border-white/70 bg-white object-contain p-1.5"
+                  />
+                  <p className="mt-1.5 text-[0.64rem] text-[var(--ink-muted)]">
+                    Pay with any bank, eSewa or Khalti app. Then send the request.
+                    {selected.paymentNote ? ` ${selected.paymentNote}` : ''}
+                  </p>
+                </div>
+              ) : (
+                <p className="rounded-xl bg-white/40 px-2 py-2 text-center text-[0.66rem] text-[var(--ink-muted)]">
+                  This loader has not added a payment QR yet. Pay them at the shop.
+                </p>
+              )}
 
               <Field label="Note for the loader (optional)">
                 <input
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                   className="field"
-                  placeholder="e.g. Paying at the shop today"
+                  placeholder="e.g. Paid from eSewa 98XXXXXXXX"
                   maxLength={200}
                 />
               </Field>
 
               <p className="flex items-center justify-center gap-1.5 text-[0.64rem] text-[var(--ink-muted)]">
-                <Wallet size={12} /> Loader stock {selected.stockCoins.toLocaleString()} coins · no online payment
+                <Wallet size={12} /> Pay outside the app · the loader sends coins after checking
               </p>
             </>
           )}

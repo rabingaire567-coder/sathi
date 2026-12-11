@@ -361,9 +361,11 @@ export interface MoneyLoader {
   phone: string;
   area: string;
   retailRate: number;
-  wholesaleRate: number;
-  stockCoins: number;
-  soldCoins: number;
+  paymentQr: string;
+  paymentNote: string;
+  rating: number | null;
+  ratingCount: number;
+  salesCount: number;
 }
 
 export interface LoaderProfile {
@@ -377,6 +379,8 @@ export interface LoaderProfile {
   stockCoins: number;
   soldCoins: number;
   earnedNpr: number;
+  paymentQr: string;
+  paymentNote: string;
   createdAt?: string;
 }
 
@@ -388,6 +392,9 @@ export interface CoinSale {
   amountNpr: number;
   status: 'pending' | 'completed' | 'cancelled' | string;
   note: string;
+  rating?: number | null;
+  ratingNote?: string;
+  ratedAt?: string | null;
   createdAt: string;
   buyer?: UserSummary;
   loader?: {

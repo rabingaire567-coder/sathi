@@ -94,6 +94,7 @@ export const qk = {
   loaderSales: ['loader-sales'] as const,
   loaderOrders: ['loader-orders'] as const,
   loaderSettlements: ['loader-settlements'] as const,
+  loaderStockPayment: ['loader-stock-payment'] as const,
   gifts: ['gifts'] as const,
   giftAnalytics: ['gift-analytics'] as const,
   coinTransactions: ['coin-transactions'] as const,
@@ -104,6 +105,7 @@ export const qk = {
   adminLoaders: (status: string) => ['admin-loaders', status] as const,
   adminLoaderOrders: ['admin-loader-orders'] as const,
   adminLoaderSettlements: ['admin-loader-settlements'] as const,
+  adminLoaderSettings: ['admin-loader-settings'] as const,
   adminDisputes: ['admin-disputes'] as const,
   adminAudit: ['admin-audit'] as const,
   adminMembers: (q: string) => ['admin-members', q] as const,
@@ -1184,14 +1186,33 @@ export function useRequestCoins() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: { loaderId: string; coins: number; note?: string }) =>
-      api.post<{ request: CoinSale; payTo: { name: string; area: string; phone: string; amountNpr: number } }>(
-        '/coins/request',
-        body,
-      ),
+      api.post<{
+        request: CoinSale;
+        payTo: {
+          name: string;
+          area: string;
+          phone: string;
+          amountNpr: number;
+          qr: string;
+          paymentNote: string;
+        };
+      }>('/coins/request', body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.coinRequests });
       queryClient.invalidateQueries({ queryKey: qk.coinHistory });
       queryClient.invalidateQueries({ queryKey: qk.notifications });
+    },
+  });
+}
+
+export function useRateCoinSale() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, rating, note }: { id: string; rating: number; note?: string }) =>
+      api.post<{ ok: boolean }>(`/coins/requests/${id}/rating`, { rating, note }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.coinHistory });
+      queryClient.invalidateQueries({ queryKey: qk.coinLoaders('') });
     },
   });
 }
@@ -1211,9 +1232,67 @@ export function useLoaderMe() {
   return useQuery({
     queryKey: qk.loaderMe,
     queryFn: () =>
-      api.get<{ status: string; loaderCode?: string | null; profile: LoaderProfile | null; pendingRequests: number }>(
-        '/loader/me',
-      ),
+      api.get<{
+        status: string;
+        loaderCode?: string | null;
+        profile: LoaderProfile | null;
+        pendingRequests: number;
+        pendingStockRequests: number;
+        stats: { rating: number | null; ratingCount: number; salesCount: number };
+      }>('/loader/me'),
+  });
+}
+
+export function useUpdateLoaderProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { paymentQr?: string; paymentNote?: string }) =>
+      api.patch<{ profile: LoaderProfile }>('/loader/profile', body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.loaderMe });
+      queryClient.invalidateQueries({ queryKey: qk.coinLoaders('') });
+    },
+  });
+}
+
+export function useLoaderStockPayment(enabled = true) {
+  return useQuery({
+    queryKey: qk.loaderStockPayment,
+    queryFn: () =>
+      api.get<{
+        qr: string;
+        note: string;
+        minCoins: number;
+        maxCoins: number;
+        wholesaleRate: number;
+      }>('/loader/stock-payment'),
+    enabled,
+  });
+}
+
+export function useRequestLoaderStock() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { coins: number; note?: string }) =>
+      api.post<{ order: LoaderOrder }>('/loader/orders', body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.loaderOrders });
+      queryClient.invalidateQueries({ queryKey: qk.loaderMe });
+      queryClient.invalidateQueries({ queryKey: ['admin-loader-orders'] });
+      queryClient.invalidateQueries({ queryKey: qk.notifications });
+    },
+  });
+}
+
+export function useCancelLoaderStock() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean }>(`/loader/orders/${id}/cancel`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.loaderOrders });
+      queryClient.invalidateQueries({ queryKey: qk.loaderMe });
+      queryClient.invalidateQueries({ queryKey: ['admin-loader-orders'] });
+    },
   });
 }
 
@@ -1434,6 +1513,13 @@ export function useAdminLoaderOrders() {
   return useQuery({
     queryKey: qk.adminLoaderOrders,
     queryFn: () => api.get<{ orders: LoaderOrder[] }>('/admin/loader-orders'),
+  });
+}
+
+export function useAdminLoaderSettings() {
+  return useQuery({
+    queryKey: qk.adminLoaderSettings,
+    queryFn: () => api.get<{ qr: string; note: string }>('/admin/loader-settings'),
   });
 }
 

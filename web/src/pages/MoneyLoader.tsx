@@ -6,10 +6,13 @@ import {
   CheckCircle2,
   Clock,
   Coins,
+  ImagePlus,
   MapPin,
   Package,
   Phone,
-  Plus,
+  QrCode,
+  Send,
+  Star,
   Store,
   TrendingUp,
   Wallet,
@@ -29,6 +32,7 @@ import {
 } from '../components/ui';
 import {
   useApplyLoader,
+  useCancelLoaderStock,
   useCancelSale,
   useCompleteSale,
   useLoaderMe,
@@ -36,9 +40,13 @@ import {
   useLoaderRequests,
   useLoaderSales,
   useLoaderSettlements,
+  useLoaderStockPayment,
+  useRequestLoaderStock,
   useSellCoins,
+  useUpdateLoaderProfile,
+  useUpload,
 } from '../lib/queries';
-import { cn, formatDate, formatNpr, statusClass, timeAgo } from '../lib/utils';
+import { cn, formatDate, formatNpr, mediaUrl, statusClass, timeAgo } from '../lib/utils';
 import { toast } from '../store/toast';
 
 type LoaderTab = 'requests' | 'sales' | 'stock';
@@ -57,6 +65,11 @@ export default function MoneyLoader() {
   const sell = useSellCoins();
   const complete = useCompleteSale();
   const cancel = useCancelSale();
+  const upload = useUpload();
+  const updateProfile = useUpdateLoaderProfile();
+  const stockPayment = useLoaderStockPayment(approved);
+  const requestStock = useRequestLoaderStock();
+  const cancelStock = useCancelLoaderStock();
 
   const [tab, setTab] = useState<LoaderTab>('requests');
   const [businessName, setBusinessName] = useState('');
@@ -65,15 +78,23 @@ export default function MoneyLoader() {
   const [buyer, setBuyer] = useState('');
   const [coins, setCoins] = useState('500');
   const [note, setNote] = useState('');
+  const [stockCoins, setStockCoins] = useState('1000');
+  const [stockNote, setStockNote] = useState('');
+  const [qrNote, setQrNote] = useState('');
 
   useEffect(() => {
     if (!profile) return;
     setBusinessName(profile.businessName || '');
     setPhone(profile.phone || '');
     setArea(profile.area || '');
+    setQrNote(profile.paymentNote || '');
   }, [profile]);
 
   if (me.isLoading) return <PageLoader label="Loading money loader" />;
+
+  const stockAmountNpr = stockPayment.data
+    ? Math.round((Number(stockCoins) / 100) * stockPayment.data.wholesaleRate * 100) / 100
+    : 0;
 
   const submitApplication = async () => {
     try {
@@ -100,9 +121,9 @@ export default function MoneyLoader() {
         note: note.trim() || undefined,
       });
       toast.success(
-        `${Number(coins).toLocaleString()} coins sent to ${result.buyer.name}. Collect ${formatNpr(
+        `${Number(coins).toLocaleString()} points sent to ${result.buyer.name}. You now have ${formatNpr(
           result.sale.amountNpr,
-        )} in cash.`,
+        )} in cash from this sale.`,
       );
       setBuyer('');
       setNote('');
@@ -114,7 +135,7 @@ export default function MoneyLoader() {
   const completeRequest = async (id: string) => {
     try {
       await complete.mutateAsync(id);
-      toast.success('Cash received and coins credited to the buyer.');
+      toast.success('Points sent. The buyer now has the coins.');
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -125,6 +146,69 @@ export default function MoneyLoader() {
     try {
       await cancel.mutateAsync(id);
       toast.success('Request cancelled.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const uploadQr = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose a QR image (JPG, PNG or WEBP).');
+      return;
+    }
+    try {
+      const saved = await upload.mutateAsync(file);
+      await updateProfile.mutateAsync({ paymentQr: saved.url });
+      toast.success('Payment QR saved. Buyers can scan it now.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const saveQrNote = async () => {
+    try {
+      await updateProfile.mutateAsync({ paymentNote: qrNote.trim() });
+      toast.success('Payment note saved.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const removeQr = async () => {
+    if (!window.confirm('Remove your payment QR? Buyers will no longer see it.')) return;
+    try {
+      await updateProfile.mutateAsync({ paymentQr: '' });
+      toast.success('Payment QR removed.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const submitStockRequest = async () => {
+    const amount = Number(stockCoins);
+    const min = stockPayment.data?.minCoins || 100;
+    const max = stockPayment.data?.maxCoins || 5000;
+    if (!Number.isFinite(amount) || amount < min || amount > max || amount % 100 !== 0) {
+      toast.error(`Enter points between ${min} and ${max.toLocaleString()}, in steps of 100.`);
+      return;
+    }
+    try {
+      await requestStock.mutateAsync({ coins: amount, note: stockNote.trim() || undefined });
+      toast.success(
+        `Request sent for ${amount.toLocaleString()} points. Sathi will verify your payment and send them.`,
+      );
+      setStockNote('');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const cancelStockOrder = async (id: string) => {
+    if (!window.confirm('Cancel this point request?')) return;
+    try {
+      await cancelStock.mutateAsync(id);
+      toast.success('Point request cancelled.');
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -218,10 +302,10 @@ export default function MoneyLoader() {
           <InfoBanner tone="info" className="mt-3">
             <p className="font-semibold">How money loaders work</p>
             <ol className="mt-1 space-y-1 text-[0.7rem] leading-snug opacity-90">
-              <li>1. Sathi approves your shop and sets wholesale and retail rates per 100 coins.</li>
-              <li>2. You buy coin stock from Sathi at the wholesale rate.</li>
-              <li>3. Members pay you cash and you credit coins from your stock.</li>
-              <li>4. You keep the difference between the retail and wholesale price.</li>
+              <li>1. Sathi approves your shop and sets wholesale and retail rates per 100 points.</li>
+              <li>2. Scan Sathi's QR, pay, then request up to 5,000 points at a time.</li>
+              <li>3. Add your own payment QR so buyers can scan and pay you.</li>
+              <li>4. When you confirm the payment, tap Send. The buyer gets the coins instantly.</li>
             </ol>
           </InfoBanner>
         </>
@@ -244,7 +328,7 @@ export default function MoneyLoader() {
                     <p className="font-display text-[1.05rem] font-extrabold leading-none">
                       {(profile?.stockCoins || 0).toLocaleString()}
                     </p>
-                    <p className="mt-0.5 text-[0.55rem] font-bold uppercase tracking-wide text-white/70">Stock</p>
+                    <p className="mt-0.5 text-[0.55rem] font-bold uppercase tracking-wide text-white/70">Points</p>
                   </div>
                   <div className="rounded-xl bg-white/12 px-1 py-2 backdrop-blur">
                     <p className="font-display text-[1.05rem] font-extrabold leading-none">
@@ -259,7 +343,28 @@ export default function MoneyLoader() {
                     <p className="mt-0.5 text-[0.55rem] font-bold uppercase tracking-wide text-white/70">Earned</p>
                   </div>
                 </div>
-                <p className="mt-2 text-[0.64rem] text-white/80">
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.64rem] text-white/80">
+                  <span className="flex items-center gap-1 font-bold">
+                    <Star size={11} className="fill-[#ffe08a] text-[#ffe08a]" />
+                    {me.data.stats.rating ? me.data.stats.rating.toFixed(1) : 'New'}
+                    <span className="font-normal text-white/65">({me.data.stats.ratingCount} ratings)</span>
+                  </span>
+                  <span>·</span>
+                  <span>{me.data.stats.salesCount} sales</span>
+                  {profile?.paymentQr ? (
+                    <span className="flex items-center gap-1 text-[#c8f7d9]">
+                      <QrCode size={11} /> QR added
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1 text-[#ffe08a]">
+                      <QrCode size={11} /> Add your payment QR below
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[0.6rem] text-white/55">
+                  Buyers only see your rating and sales. Your points stay private.
+                </p>
+                <p className="mt-1 text-[0.64rem] text-white/80">
                   Wholesale {formatNpr(profile?.wholesaleRate || 0)} / 100 · Retail{' '}
                   {formatNpr(profile?.retailRate || 0)} / 100
                 </p>
@@ -268,7 +373,134 @@ export default function MoneyLoader() {
           </GlassCard>
 
           <GlassCard className="mt-3 p-4">
-            <h2 className="section-title mb-2 text-[1rem]">Sell coins to a member</h2>
+            <h2 className="section-title mb-1 flex items-center gap-1.5 text-[1rem]">
+              <QrCode size={15} /> Buy points from Sathi
+            </h2>
+            <p className="text-[0.66rem] leading-snug text-[var(--ink-muted)]">
+              Scan Sathi's QR and pay outside the app. Then request up to{' '}
+              {(stockPayment.data?.maxCoins || 5000).toLocaleString()} points at a time. Sathi verifies the payment
+              and sends the points to you.
+            </p>
+
+            {stockPayment.data?.qr ? (
+              <div className="mt-2 rounded-2xl border border-[#c59a2c]/25 bg-white/40 p-3 text-center">
+                <img
+                  src={mediaUrl(stockPayment.data.qr)}
+                  alt="Sathi payment QR"
+                  className="mx-auto h-44 w-44 rounded-xl border border-white/70 bg-white object-contain p-1.5"
+                />
+                {stockPayment.data.note && (
+                  <p className="mt-1.5 text-[0.64rem] text-[var(--ink-muted)]">{stockPayment.data.note}</p>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2 rounded-xl bg-white/40 px-2 py-2 text-center text-[0.66rem] text-[var(--ink-muted)]">
+                Sathi has not added the payment QR yet. Ask the team before paying.
+              </p>
+            )}
+
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Field label={`Points (max ${(stockPayment.data?.maxCoins || 5000).toLocaleString()})`}>
+                <input
+                  type="number"
+                  min={stockPayment.data?.minCoins || 100}
+                  max={stockPayment.data?.maxCoins || 5000}
+                  step={100}
+                  value={stockCoins}
+                  onChange={(event) => setStockCoins(event.target.value)}
+                  className="field"
+                />
+              </Field>
+              <Field label="Amount to pay">
+                <div className="field flex items-center font-display text-[0.95rem] font-extrabold text-[#0f6b46]">
+                  {formatNpr(stockAmountNpr)}
+                </div>
+              </Field>
+            </div>
+            <Field label="Payment reference (optional)">
+              <input
+                value={stockNote}
+                onChange={(event) => setStockNote(event.target.value)}
+                className="field"
+                placeholder="eSewa / bank transaction ID"
+                maxLength={200}
+              />
+            </Field>
+            <Button full loading={requestStock.isPending} onClick={submitStockRequest}>
+              <Send size={15} /> I paid — request points
+            </Button>
+            {(me.data.pendingStockRequests || 0) > 0 && (
+              <p className="mt-1.5 text-center text-[0.64rem] font-semibold text-[#8a5a00]">
+                {me.data.pendingStockRequests} point request waiting for Sathi verification.
+              </p>
+            )}
+          </GlassCard>
+
+          <GlassCard className="mt-3 p-4">
+            <h2 className="section-title mb-1 flex items-center gap-1.5 text-[1rem]">
+              <ImagePlus size={15} /> My payment QR
+            </h2>
+            <p className="text-[0.66rem] leading-snug text-[var(--ink-muted)]">
+              Buyers scan this QR to pay you before you send points. Your public profile shows only your rating and
+              sales, never your point balance.
+            </p>
+
+            <div className="mt-2 flex items-center gap-3">
+              {profile?.paymentQr ? (
+                <img
+                  src={mediaUrl(profile.paymentQr)}
+                  alt="My payment QR"
+                  className="h-28 w-28 flex-none rounded-xl border border-white/70 bg-white object-contain p-1"
+                />
+              ) : (
+                <span className="flex h-28 w-28 flex-none items-center justify-center rounded-xl border border-dashed border-white/70 bg-white/30">
+                  <QrCode size={30} className="text-[var(--ink-muted)]" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <label className="btn btn-soft cursor-pointer px-3 py-2 text-[0.72rem]">
+                  <ImagePlus size={14} /> {profile?.paymentQr ? 'Replace QR' : 'Upload QR'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(event) => {
+                      void uploadQr(event.target.files?.[0]);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+                {profile?.paymentQr && (
+                  <button
+                    type="button"
+                    onClick={() => void removeQr()}
+                    className="mt-1.5 block text-[0.64rem] font-bold text-[#8f2020] underline"
+                  >
+                    Remove QR
+                  </button>
+                )}
+                <p className="mt-1.5 text-[0.6rem] leading-snug text-[var(--ink-muted)]">
+                  Use the QR from eSewa, Khalti or your bank app. Keep it clear and square.
+                </p>
+              </div>
+            </div>
+
+            <Field label="Payment note shown to buyers">
+              <input
+                value={qrNote}
+                onChange={(event) => setQrNote(event.target.value)}
+                className="field"
+                placeholder="e.g. eSewa 98XXXXXXXX (Rabin Store)"
+                maxLength={200}
+              />
+            </Field>
+            <Button full variant="white" loading={updateProfile.isPending} onClick={saveQrNote}>
+              Save payment note
+            </Button>
+          </GlassCard>
+
+          <GlassCard className="mt-3 p-4">
+            <h2 className="section-title mb-2 text-[1rem]">Sell points to a member</h2>
             <div className="space-y-2.5">
               <Field label="Buyer handle, email or ID">
                 <input
@@ -279,7 +511,7 @@ export default function MoneyLoader() {
                 />
               </Field>
               <div className="grid grid-cols-2 gap-2">
-                <Field label="Coins">
+                <Field label="Points">
                   <input
                     type="number"
                     min={100}
@@ -289,7 +521,7 @@ export default function MoneyLoader() {
                     className="field"
                   />
                 </Field>
-                <Field label="Cash to collect">
+                <Field label="Payment received">
                   <div className="field flex items-center font-display text-[0.95rem] font-extrabold text-[#0f6b46]">
                     {formatNpr(
                       profile ? Math.round((Number(coins) / 100) * profile.retailRate * 100) / 100 : 0,
@@ -302,7 +534,7 @@ export default function MoneyLoader() {
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                   className="field"
-                  placeholder="e.g. Cash at shop"
+                  placeholder="e.g. Paid via eSewa"
                   maxLength={200}
                 />
               </Field>
@@ -312,10 +544,10 @@ export default function MoneyLoader() {
                 disabled={buyer.trim().length < 2 || Number(coins) < 100 || Number(coins) % 100 !== 0}
                 onClick={submitSale}
               >
-                <Banknote size={15} /> Confirm cash received
+                <Banknote size={15} /> Confirm payment & send points
               </Button>
               <p className="text-center text-[0.64rem] text-[var(--ink-muted)]">
-                Coins come out of your stock immediately. Only confirm after you have the cash.
+                Points come out of your Sathi points balance immediately. Only confirm after you have the payment.
               </p>
             </div>
           </GlassCard>
@@ -327,7 +559,7 @@ export default function MoneyLoader() {
             items={[
               { key: 'requests', label: 'Requests', badge: me.data.pendingRequests },
               { key: 'sales', label: 'Sales', badge: sales.data?.sales.length || 0 },
-              { key: 'stock', label: 'Stock & cash' },
+              { key: 'stock', label: 'Points & cash', badge: me.data.pendingStockRequests || 0 },
             ]}
           />
 
@@ -351,7 +583,7 @@ export default function MoneyLoader() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[0.8rem] font-extrabold">{sale.coins.toLocaleString()} coins</p>
+                      <p className="text-[0.8rem] font-extrabold">{sale.coins.toLocaleString()} pts</p>
                       <p className="text-[0.66rem] font-bold text-[#0f6b46]">{formatNpr(sale.amountNpr)}</p>
                     </div>
                   </div>
@@ -360,6 +592,9 @@ export default function MoneyLoader() {
                       {sale.note}
                     </p>
                   )}
+                  <p className="mt-1.5 text-[0.62rem] text-[var(--ink-muted)]">
+                    Check your QR payment for {formatNpr(sale.amountNpr)} first, then tap Send.
+                  </p>
                   <div className="mt-2 flex gap-1.5">
                     <Button
                       size="sm"
@@ -367,7 +602,7 @@ export default function MoneyLoader() {
                       loading={complete.isPending}
                       onClick={() => completeRequest(sale.id)}
                     >
-                      <CheckCircle2 size={13} /> Cash received
+                      <Send size={13} /> Send {sale.coins.toLocaleString()} points
                     </Button>
                     <Button
                       size="sm"
@@ -396,7 +631,7 @@ export default function MoneyLoader() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[0.78rem] font-bold">
-                      {sale.buyer?.name || 'Member'} · {sale.coins.toLocaleString()} coins
+                      {sale.buyer?.name || 'Member'} · {sale.coins.toLocaleString()} points
                     </p>
                     <p className="text-[0.62rem] text-[var(--ink-muted)]">
                       {formatNpr(sale.amountNpr)} · {formatDate(sale.createdAt)}
@@ -412,23 +647,42 @@ export default function MoneyLoader() {
             <div className="mt-3 space-y-3">
               <GlassCard className="p-3">
                 <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
-                  <Package size={15} /> Stock orders from Sathi
+                  <Package size={15} /> Point requests with Sathi
                 </h2>
                 {!orders.data?.orders.length && (
                   <p className="py-4 text-center text-xs text-[var(--ink-muted)]">
-                    No stock orders yet. Sathi will credit stock after you pay the owner.
+                    No point requests yet. Scan Sathi's QR above, pay, then request points.
                   </p>
                 )}
                 <div className="space-y-1.5">
                   {orders.data?.orders.map((order) => (
-                    <div key={order.id} className="flex items-center gap-2 rounded-xl bg-white/30 px-2.5 py-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[0.76rem] font-bold">{order.coins.toLocaleString()} coins</p>
-                        <p className="text-[0.6rem] text-[var(--ink-muted)]">
-                          {formatNpr(order.amountNpr)} · {formatDate(order.createdAt)}
-                        </p>
+                    <div key={order.id} className="rounded-xl bg-white/30 px-2.5 py-2">
+                      <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[0.76rem] font-bold">{order.coins.toLocaleString()} points</p>
+                          <p className="text-[0.6rem] text-[var(--ink-muted)]">
+                            {formatNpr(order.amountNpr)} · {formatDate(order.createdAt)}
+                          </p>
+                          {order.note && (
+                            <p className="mt-0.5 truncate text-[0.6rem] text-[var(--ink-muted)]">{order.note}</p>
+                          )}
+                        </div>
+                        <span className={statusClass(order.status)}>{order.status}</span>
                       </div>
-                      <span className={statusClass(order.status)}>{order.status}</span>
+                      {order.status === 'pending' && (
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <p className="text-[0.62rem] text-[var(--ink-muted)]">
+                            Waiting for Sathi to check your payment.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void cancelStockOrder(order.id)}
+                            className="text-[0.64rem] font-bold text-[#8f2020] underline"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -469,7 +723,8 @@ export default function MoneyLoader() {
                   )}
                 </p>
                 <p className="mt-1 text-[0.68rem] opacity-85">
-                  Keep your stock topped up. If a sale fails because stock is low, ask Sathi for a new stock order.
+                  Keep your points topped up from Sathi. Your points are separate from your own coins — if you want
+                  coins for yourself, buy them from another money loader.
                 </p>
               </InfoBanner>
             </div>
