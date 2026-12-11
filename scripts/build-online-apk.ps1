@@ -1,4 +1,4 @@
-﻿# Builds the Android APK/AAB against a public HTTPS API URL.
+# Builds the Android APK/AAB against a public HTTPS API URL.
 #
 # Usage (from the repo root):
 #   powershell -ExecutionPolicy Bypass -File scripts/build-online-apk.ps1 -ApiUrl https://xxxx.trycloudflare.com
@@ -11,7 +11,7 @@
 param(
   [Parameter(Mandatory = $true)]
   [string]$ApiUrl,
-  [string]$Version = '1.1.4'
+  [string]$Version = '1.1.5'
 )
 
 $ErrorActionPreference = 'Stop'

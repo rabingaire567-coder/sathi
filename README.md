@@ -116,7 +116,7 @@ Live, always-on public instance (free Render web service + free Postgres):
 | --- | --- |
 | Web app | <https://sathi-r34l.onrender.com> |
 | Android APK | <https://sathi-r34l.onrender.com/download/sathi.apk> |
-| Version | 1.1.4 (versionCode 9) |
+| Version | 1.1.5 (versionCode 10) |
 | Setup guide | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) |
 
 The APK is signed, bundled with its own web assets and talks to the public API, so it
