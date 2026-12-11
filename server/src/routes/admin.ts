@@ -1,14 +1,33 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma';
-import { requireAdmin, requireAuth, type AuthRequest } from '../auth';
-import { asyncHandler, containsText, HttpError, parseJson, safeHandle, validate } from '../utils';
+import { requireAdmin, requireAuth, requireStaff, type AuthRequest } from '../auth';
+import { asyncHandler, containsText, HttpError, notify, parseJson, safeHandle, validate } from '../utils';
 import { nprForCoins } from './coins';
 import { auditView, logAdminAction } from '../audit';
 
 export const adminRouter = Router();
 
-adminRouter.use(requireAuth, requireAdmin);
+/** Moderation tools a community moderator may use (read-only member directory). */
+const moderatorRoutes: Array<{ method: string; pattern: RegExp }> = [
+  { method: 'GET', pattern: /^\/product-reports\/?$/ },
+  { method: 'PATCH', pattern: /^\/product-reports\/[^/]+\/?$/ },
+  { method: 'GET', pattern: /^\/disputes\/?$/ },
+  { method: 'GET', pattern: /^\/members\/?$/ },
+  { method: 'GET', pattern: /^\/verifications\/?$/ },
+  { method: 'POST', pattern: /^\/verifications\/[^/]+\/?$/ },
+];
+
+adminRouter.use(requireAuth, requireStaff);
+adminRouter.use((req: AuthRequest, res, next) => {
+  if (req.userRole === 'admin') return next();
+  const path = req.path.replace(/\/+$/, '') || '/';
+  const allowed = moderatorRoutes.some(
+    (route) => route.method === req.method && route.pattern.test(path),
+  );
+  if (!allowed) return res.status(403).json({ error: 'Admin access required.' });
+  next();
+});
 
 adminRouter.get(
   '/overview',
@@ -108,6 +127,106 @@ adminRouter.patch(
     });
 
     res.json({ ok: true, verified: body.verified, verifiedUntil });
+  }),
+);
+
+/* ── Verification queue ────────────────────────────────────────────────── */
+
+adminRouter.get(
+  '/verifications',
+  asyncHandler(async (_req, res) => {
+    const rows = await prisma.notification.findMany({
+      where: { type: 'verification_request', actorId: { not: null } },
+      include: {
+        actor: {
+          select: {
+            id: true,
+            name: true,
+            handle: true,
+            avatar: true,
+            bio: true,
+            verified: true,
+            verifiedUntil: true,
+            followersCount: true,
+            postsCount: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 400,
+    });
+
+    const seen = new Set<string>();
+    const requests: Array<{
+      userId: string;
+      requestedAt: Date;
+      user: NonNullable<(typeof rows)[number]['actor']>;
+    }> = [];
+    for (const row of rows) {
+      const actor = row.actor;
+      if (!actor || actor.verified || seen.has(actor.id)) continue;
+      seen.add(actor.id);
+      requests.push({ userId: actor.id, requestedAt: row.createdAt, user: actor });
+    }
+
+    res.json({ requests });
+  }),
+);
+
+const verificationReviewSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  note: z.string().trim().max(300).optional(),
+});
+
+adminRouter.post(
+  '/verifications/:id',
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(verificationReviewSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!user) throw new HttpError(404, 'Member not found.');
+
+    const approved = body.action === 'approve';
+    if (approved && user.verified) {
+      await prisma.notification.deleteMany({
+        where: { type: 'verification_request', actorId: user.id },
+      });
+      return res.json({ ok: true, verified: true });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (approved) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { verified: true, verifiedUntil: null },
+        });
+      }
+      await tx.notification.deleteMany({
+        where: { type: 'verification_request', actorId: user.id },
+      });
+      await logAdminAction(tx, {
+        actorId: req.userId!,
+        action: approved ? 'user.verify' : 'user.verificationRejected',
+        targetUserId: user.id,
+        entity: 'user',
+        entityId: user.id,
+        note: body.note || '',
+        meta: { source: 'verification_queue' },
+      });
+    });
+
+    await notify({
+      userId: user.id,
+      type: 'verification',
+      text: approved
+        ? 'Your profile has been verified. The blue check is now active.'
+        : `Your verification request was reviewed and not approved yet.${
+            body.note ? ` Note: ${body.note}` : ' You can update your profile and request again.'
+          }`,
+      link: `/u/${user.handle}`,
+    });
+
+    res.json({ ok: true, verified: approved });
   }),
 );
 
@@ -795,14 +914,19 @@ adminRouter.get(
   '/members',
   asyncHandler(async (req, res) => {
     const q = String(req.query.q || '').trim();
-    if (q.length < 1) return res.json({ members: [] });
+    const role = String(req.query.role || '').trim();
     const members = await prisma.user.findMany({
       where: {
-        OR: [
-          { handle: containsText(q.replace(/^@/, '')) },
-          { name: containsText(q) },
-          { email: containsText(q) },
-        ],
+        ...(q
+          ? {
+              OR: [
+                { handle: containsText(q.replace(/^@/, '')) },
+                { name: containsText(q) },
+                { email: containsText(q) },
+              ],
+            }
+          : {}),
+        ...(role ? { role } : {}),
       },
       select: {
         id: true,
@@ -814,11 +938,64 @@ adminRouter.get(
         verified: true,
         coins: true,
         balance: true,
+        bio: true,
+        followersCount: true,
+        postsCount: true,
+        createdAt: true,
       },
-      orderBy: [{ verified: 'desc' }, { createdAt: 'asc' }],
-      take: 20,
+      orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
+      take: 200,
     });
     res.json({ members });
+  }),
+);
+
+const memberRoleSchema = z.object({
+  role: z.enum(['user', 'moderator', 'admin']),
+});
+
+adminRouter.patch(
+  '/members/:id/role',
+  requireAdmin,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(memberRoleSchema, req.body);
+    if (req.params.id === req.userId) {
+      throw new HttpError(400, 'You cannot change your own role.');
+    }
+
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) throw new HttpError(404, 'Member not found.');
+    if (target.role === body.role) return res.json({ ok: true, role: body.role });
+
+    if (target.role === 'admin' && body.role !== 'admin') {
+      const admins = await prisma.user.count({ where: { role: 'admin' } });
+      if (admins <= 1) throw new HttpError(400, 'Keep at least one admin account.');
+    }
+
+    await prisma.user.update({ where: { id: target.id }, data: { role: body.role } });
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: 'user.role',
+      targetUserId: target.id,
+      entity: 'user',
+      entityId: target.id,
+      note: `${target.role} -> ${body.role}`,
+      meta: { before: target.role, after: body.role },
+    });
+
+    await notify({
+      userId: target.id,
+      type: 'system',
+      text:
+        body.role === 'admin'
+          ? 'You are now a Sathi admin. The full admin console is available to you.'
+          : body.role === 'moderator'
+            ? 'You are now a Sathi moderator. You can review reports and verification requests in the console.'
+            : 'Your staff role was removed. Thanks for helping keep Sathi safe.',
+      link: body.role === 'moderator' || body.role === 'admin' ? '/admin' : '/settings',
+    });
+
+    res.json({ ok: true, role: body.role });
   }),
 );
 

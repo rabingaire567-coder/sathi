@@ -300,8 +300,14 @@ export function AppShell() {
             <SidebarGroup
               items={[
                 { to: '/settings', label: 'Settings', icon: Settings },
-                ...(user?.role === 'admin'
-                  ? [{ to: '/admin', label: 'Admin console', icon: Bookmark }]
+                ...(user?.role === 'admin' || user?.role === 'moderator'
+                  ? [
+                      {
+                        to: '/admin',
+                        label: user.role === 'admin' ? 'Admin console' : 'Moderator console',
+                        icon: Bookmark,
+                      },
+                    ]
                   : []),
               ]}
             />

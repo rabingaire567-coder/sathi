@@ -41,6 +41,7 @@ const iconFor: Record<string, { icon: LucideIcon; className: string }> = {
   gift_sent: { icon: Gift, className: 'bg-[#e8bd58]/25 text-[#8a5a00]' },
   payment: { icon: Wallet, className: 'bg-[#2f8b5e]/15 text-[#1f6b4a]' },
   verification: { icon: BadgeCheck, className: 'bg-[#3a7bd5]/15 text-[#2a5fa8]' },
+  verification_request: { icon: BadgeCheck, className: 'bg-[#e8bd58]/25 text-[#8a5a00]' },
   withdrawal: { icon: Wallet, className: 'bg-[#2f8b5e]/15 text-[#1f6b4a]' },
   job_application: { icon: Briefcase, className: 'bg-[#8e6bd5]/15 text-[#5a3fa8]' },
   job_status: { icon: Briefcase, className: 'bg-[#8e6bd5]/15 text-[#5a3fa8]' },

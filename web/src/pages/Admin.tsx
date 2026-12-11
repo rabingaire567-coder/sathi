@@ -5,6 +5,7 @@ import {
   Banknote,
   Building2,
   Check,
+  Clock,
   Coins,
   Flag,
   Landmark,
@@ -39,9 +40,10 @@ import {
   useAdminMonetization,
   useAdminOverview,
   useAdminProductReports,
+  useAdminVerifications,
   useAdminWithdrawals,
 } from '../lib/queries';
-import type { AdminMember } from '../lib/types';
+import type { AdminMember, AdminVerificationRequest } from '../lib/types';
 import { cn, formatDate, formatNpr, mediaUrl, statusClass, timeAgo } from '../lib/utils';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
@@ -53,17 +55,20 @@ type AdminTab =
   | 'agencies'
   | 'loaders'
   | 'moderation'
+  | 'verification'
   | 'ledger';
 
 export default function Admin() {
   const user = useAuthStore((state) => state.user);
 
-  if (user && user.role !== 'admin') {
+  if (!user) return <PageLoader label="Checking access" />;
+
+  if (user.role !== 'admin' && user.role !== 'moderator') {
     return (
       <EmptyState
         icon={<ShieldCheck size={24} />}
-        title="Admins only"
-        description="This console is limited to Sathi staff accounts."
+        title="Staff only"
+        description="This console is limited to Sathi admins and moderators."
         action={
           <Link to="/" className="btn btn-primary">
             Back home
@@ -73,7 +78,7 @@ export default function Admin() {
     );
   }
 
-  return <AdminConsole />;
+  return user.role === 'admin' ? <AdminConsole /> : <ModeratorConsole />;
 }
 
 function AdminConsole() {
@@ -87,11 +92,13 @@ function AdminConsole() {
   const settlements = useAdminLoaderSettlements();
   const reports = useAdminProductReports();
   const disputes = useAdminDisputes();
+  const verifications = useAdminVerifications();
   const action = useAdminAction();
 
   const pendingWithdrawals = (withdrawals.data?.withdrawals || []).filter((item) => item.status === 'pending');
   const pendingMonetization = (monetization.data?.applications || []).filter((item) => item.status === 'pending');
   const pendingLoaders = (loaders.data?.loaders || []).filter((item) => item.status === 'pending');
+  const pendingVerifications = verifications.data?.requests.length || 0;
   const moderationCount = (reports.data?.reports.length || 0) + (disputes.data?.disputes.length || 0);
 
   const reviewWithdrawal = async (id: string, status: 'approved' | 'rejected') => {
@@ -206,26 +213,6 @@ function AdminConsole() {
     }
   };
 
-  const resolveReport = async (id: string, decision: 'dismiss' | 'remove') => {
-    if (!window.confirm(decision === 'remove' ? 'Remove this listing?' : 'Dismiss this report?')) return;
-    try {
-      await action.mutateAsync({ path: `/admin/product-reports/${id}`, body: { action: decision } });
-      toast.success(decision === 'remove' ? 'Listing removed.' : 'Report dismissed.');
-    } catch (error) {
-      toast.error((error as Error).message);
-    }
-  };
-
-  const resolveDispute = async (id: string, decision: 'refund' | 'release') => {
-    if (!window.confirm(decision === 'refund' ? 'Refund the buyer and close this dispute?' : 'Release escrow to the seller?')) return;
-    try {
-      await action.mutateAsync({ path: `/orders/${id}/resolve`, method: 'post', body: { action: decision } });
-      toast.success(decision === 'refund' ? 'Buyer refunded.' : 'Escrow released to the seller.');
-    } catch (error) {
-      toast.error((error as Error).message);
-    }
-  };
-
   return (
     <div className="animate-fade-up">
       <PageHeader
@@ -248,6 +235,7 @@ function AdminConsole() {
           { key: 'agencies', label: 'Agencies' },
           { key: 'loaders', label: 'Loaders', badge: pendingLoaders.length },
           { key: 'moderation', label: 'Moderation', badge: moderationCount },
+          { key: 'verification', label: 'Verification', badge: pendingVerifications },
           { key: 'ledger', label: 'Ledger' },
         ]}
       />
@@ -602,116 +590,465 @@ function AdminConsole() {
         </div>
       )}
 
-      {tab === 'moderation' && (
-        <div className="mt-3 space-y-3">
-          <GlassCard className="p-3">
-            <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
-              <Flag size={15} /> Reported listings
-            </h2>
-            {reports.isLoading && <PageLoader label="Loading reports" />}
-            {!reports.isLoading && !reports.data?.reports.length && (
-              <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No open listing reports.</p>
-            )}
-            <div className="space-y-2">
-              {reports.data?.reports.map((report) => (
-                <div key={report.id} className="rounded-xl bg-white/30 p-2.5">
-                  <div className="flex items-center gap-2">
-                    {report.product.image ? (
-                      <img src={mediaUrl(report.product.image)} alt="" className="h-10 w-10 flex-none rounded-lg object-cover" />
-                    ) : (
-                      <span className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-white/40">
-                        <Package size={16} />
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <Link to={`/marketplace/${report.product.id}`} className="block truncate text-[0.78rem] font-bold hover:underline">
-                        {report.product.title}
-                      </Link>
-                      <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
-                        @{report.product.seller.handle} · reported by @{report.reporter.handle} · {timeAgo(report.createdAt)}
-                      </p>
-                    </div>
-                    <span className="status-pill status-pending capitalize">{report.reason.replace('_', ' ')}</span>
-                  </div>
-                  {report.details && (
-                    <p className="mt-1.5 rounded-lg bg-white/35 px-2 py-1 text-[0.68rem]">{report.details}</p>
-                  )}
-                  <div className="mt-2 flex gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="soft"
-                      className="px-2 py-1 text-[0.66rem]"
-                      onClick={() => resolveReport(report.id, 'remove')}
-                    >
-                      <X size={12} /> Remove listing
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="white"
-                      className="px-2 py-1 text-[0.66rem]"
-                      onClick={() => resolveReport(report.id, 'dismiss')}
-                    >
-                      <Check size={12} /> Dismiss
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </GlassCard>
+      {tab === 'moderation' && <ModerationPanel canManage />}
 
-          <GlassCard className="p-3">
-            <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
-              <ShieldCheck size={15} /> Escrow disputes
-            </h2>
-            {!disputes.data?.disputes.length && (
-              <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No disputed orders.</p>
-            )}
-            <div className="space-y-2">
-              {disputes.data?.disputes.map((dispute) => (
-                <div key={dispute.id} className="rounded-xl bg-white/30 p-2.5">
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Link to={`/marketplace/orders/${dispute.id}`} className="block truncate text-[0.78rem] font-bold hover:underline">
-                        {dispute.productTitle || 'Marketplace order'}
-                      </Link>
-                      <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
-                        buyer @{dispute.buyer.handle} · seller {dispute.seller ? `@${dispute.seller.handle}` : 'unknown'} · {timeAgo(dispute.createdAt)}
-                      </p>
-                    </div>
-                    <span className="flex items-center gap-1 text-[0.72rem] font-extrabold text-[#0f6b46]">
-                      <Coins size={12} /> {dispute.amountCoins.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="soft"
-                      className="px-2 py-1 text-[0.66rem]"
-                      onClick={() => resolveDispute(dispute.id, 'refund')}
-                    >
-                      <X size={12} /> Refund buyer
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="white"
-                      className="px-2 py-1 text-[0.66rem]"
-                      onClick={() => resolveDispute(dispute.id, 'release')}
-                    >
-                      <Check size={12} /> Release to seller
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </GlassCard>
-        </div>
-      )}
+      {tab === 'verification' && <VerificationPanel />}
 
       {tab === 'ledger' && <LedgerPanel />}
 
       <p className="mt-4 flex items-center justify-center gap-1.5 text-[0.64rem] text-white/60">
         <ShieldCheck size={11} /> Admin actions are logged and notify the member.
       </p>
+    </div>
+  );
+}
+
+function ModeratorConsole() {
+  const [tab, setTab] = useState<'moderation' | 'verification'>('moderation');
+  const reports = useAdminProductReports();
+  const disputes = useAdminDisputes();
+  const verifications = useAdminVerifications();
+  const moderationCount = (reports.data?.reports.length || 0) + (disputes.data?.disputes.length || 0);
+
+  return (
+    <div className="animate-fade-up">
+      <PageHeader
+        title="Moderator console"
+        subtitle="Review reports, listings and verification requests."
+        action={
+          <Link to="/settings" className="btn btn-cream px-3 py-2 text-[0.72rem]">
+            Settings
+          </Link>
+        }
+      />
+
+      <Tabs
+        value={tab}
+        onChange={(value) => setTab(value)}
+        items={[
+          { key: 'moderation', label: 'Moderation', badge: moderationCount },
+          { key: 'verification', label: 'Verification', badge: verifications.data?.requests.length || 0 },
+        ]}
+      />
+
+      {tab === 'moderation' && <ModerationPanel />}
+      {tab === 'verification' && <VerificationPanel />}
+
+      <p className="mt-4 flex items-center justify-center gap-1.5 text-[0.64rem] text-white/60">
+        <ShieldCheck size={11} /> Moderator actions are logged for the Sathi team.
+      </p>
+    </div>
+  );
+}
+
+function ModerationPanel({ canManage = false }: { canManage?: boolean }) {
+  const reports = useAdminProductReports();
+  const disputes = useAdminDisputes();
+  const action = useAdminAction();
+
+  const resolveReport = async (id: string, decision: 'dismiss' | 'remove') => {
+    if (!window.confirm(decision === 'remove' ? 'Remove this listing?' : 'Dismiss this report?')) return;
+    try {
+      await action.mutateAsync({ path: `/admin/product-reports/${id}`, body: { action: decision } });
+      toast.success(decision === 'remove' ? 'Listing removed.' : 'Report dismissed.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const resolveDispute = async (id: string, decision: 'refund' | 'release') => {
+    if (!window.confirm(decision === 'refund' ? 'Refund the buyer and close this dispute?' : 'Release escrow to the seller?')) return;
+    try {
+      await action.mutateAsync({ path: `/orders/${id}/resolve`, method: 'post', body: { action: decision } });
+      toast.success(decision === 'refund' ? 'Buyer refunded.' : 'Escrow released to the seller.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-3">
+      <MembersAndRoles canManage={canManage} />
+
+      <GlassCard className="p-3">
+        <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+          <Flag size={15} /> Reported listings
+        </h2>
+        {reports.isLoading && <PageLoader label="Loading reports" />}
+        {!reports.isLoading && !reports.data?.reports.length && (
+          <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No open listing reports.</p>
+        )}
+        <div className="space-y-2">
+          {reports.data?.reports.map((report) => (
+            <div key={report.id} className="rounded-xl bg-white/30 p-2.5">
+              <div className="flex items-center gap-2">
+                {report.product.image ? (
+                  <img src={mediaUrl(report.product.image)} alt="" className="h-10 w-10 flex-none rounded-lg object-cover" />
+                ) : (
+                  <span className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-white/40">
+                    <Package size={16} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <Link to={`/marketplace/${report.product.id}`} className="block truncate text-[0.78rem] font-bold hover:underline">
+                    {report.product.title}
+                  </Link>
+                  <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                    @{report.product.seller.handle} · reported by @{report.reporter.handle} · {timeAgo(report.createdAt)}
+                  </p>
+                </div>
+                <span className="status-pill status-pending capitalize">{report.reason.replace('_', ' ')}</span>
+              </div>
+              {report.details && (
+                <p className="mt-1.5 rounded-lg bg-white/35 px-2 py-1 text-[0.68rem]">{report.details}</p>
+              )}
+              <div className="mt-2 flex gap-1.5">
+                <Button
+                  size="sm"
+                  variant="soft"
+                  className="px-2 py-1 text-[0.66rem]"
+                  onClick={() => resolveReport(report.id, 'remove')}
+                >
+                  <X size={12} /> Remove listing
+                </Button>
+                <Button
+                  size="sm"
+                  variant="white"
+                  className="px-2 py-1 text-[0.66rem]"
+                  onClick={() => resolveReport(report.id, 'dismiss')}
+                >
+                  <Check size={12} /> Dismiss
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+
+      <GlassCard className="p-3">
+        <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+          <ShieldCheck size={15} /> Escrow disputes
+        </h2>
+        {!disputes.data?.disputes.length && (
+          <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No disputed orders.</p>
+        )}
+        <div className="space-y-2">
+          {disputes.data?.disputes.map((dispute) => (
+            <div key={dispute.id} className="rounded-xl bg-white/30 p-2.5">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <Link to={`/marketplace/orders/${dispute.id}`} className="block truncate text-[0.78rem] font-bold hover:underline">
+                    {dispute.productTitle || 'Marketplace order'}
+                  </Link>
+                  <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                    buyer @{dispute.buyer.handle} · seller {dispute.seller ? `@${dispute.seller.handle}` : 'unknown'} · {timeAgo(dispute.createdAt)}
+                  </p>
+                </div>
+                <span className="flex items-center gap-1 text-[0.72rem] font-extrabold text-[#0f6b46]">
+                  <Coins size={12} /> {dispute.amountCoins.toLocaleString()}
+                </span>
+              </div>
+              {canManage ? (
+                <div className="mt-2 flex gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    className="px-2 py-1 text-[0.66rem]"
+                    onClick={() => resolveDispute(dispute.id, 'refund')}
+                  >
+                    <X size={12} /> Refund buyer
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="white"
+                    className="px-2 py-1 text-[0.66rem]"
+                    onClick={() => resolveDispute(dispute.id, 'release')}
+                  >
+                    <Check size={12} /> Release to seller
+                  </Button>
+                </div>
+              ) : (
+                <p className="mt-2 rounded-lg bg-white/35 px-2 py-1 text-[0.64rem] text-[var(--ink-muted)]">
+                  Admin decision required for escrow money.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+function MembersAndRoles({ canManage }: { canManage: boolean }) {
+  const me = useAuthStore((state) => state.user);
+  const membersQuery = useAdminMembers('');
+  const action = useAdminAction();
+  const [query, setQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'moderator' | 'admin'>('all');
+
+  const all = membersQuery.data?.members || [];
+  const moderatorCount = all.filter((member) => member.role === 'moderator').length;
+  const adminCount = all.filter((member) => member.role === 'admin').length;
+  const needle = query.trim().toLowerCase();
+  const filtered = all.filter((member) => {
+    if (roleFilter === 'moderator' && member.role !== 'moderator') return false;
+    if (roleFilter === 'admin' && member.role !== 'admin') return false;
+    if (!needle) return true;
+    return (
+      member.name.toLowerCase().includes(needle) ||
+      member.handle.toLowerCase().includes(needle) ||
+      (member.email || '').toLowerCase().includes(needle)
+    );
+  });
+
+  const changeRole = async (member: AdminMember, role: 'user' | 'moderator' | 'admin') => {
+    if (role === member.role) return;
+    const description =
+      role === 'admin'
+        ? 'full admin access'
+        : role === 'moderator'
+          ? 'moderator access (reports and verification only)'
+          : 'remove their staff role';
+    if (!window.confirm(`Change @${member.handle} to ${description}?`)) return;
+    try {
+      await action.mutateAsync({ path: `/admin/members/${member.id}/role`, body: { role } });
+      toast.success(
+        role === 'user'
+          ? 'Staff role removed.'
+          : role === 'moderator'
+            ? `@${member.handle} is now a moderator.`
+            : `@${member.handle} is now an admin.`,
+      );
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <GlassCard className="p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="section-title flex items-center gap-1.5 text-[1rem]">
+            <Users size={15} /> Members & roles
+          </h2>
+          <p className="mt-0.5 text-[0.66rem] text-[var(--ink-muted)]">
+            {all.length} members · {moderatorCount} moderator{moderatorCount === 1 ? '' : 's'} · {adminCount} admin{adminCount === 1 ? '' : 's'}
+          </p>
+        </div>
+        {canManage && (
+          <span className="rounded-full bg-[#2f8b5e]/12 px-2 py-1 text-[0.58rem] font-extrabold uppercase tracking-wide text-[#145538]">
+            You can change roles
+          </span>
+        )}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {(
+          [
+            { key: 'all', label: 'All members', count: all.length },
+            { key: 'moderator', label: 'Moderators', count: moderatorCount },
+            { key: 'admin', label: 'Admins', count: adminCount },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setRoleFilter(item.key)}
+            className={cn('chip px-2.5 py-1.5 text-[0.66rem]', roleFilter === item.key && 'chip-active')}
+          >
+            {item.label} <span className="opacity-70">{item.count}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="relative mt-2">
+        <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)]" />
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search all members by name, @handle or email"
+          className="field pl-8"
+        />
+      </div>
+
+      {membersQuery.isLoading && <p className="py-4 text-center text-xs text-[var(--ink-muted)]">Loading members…</p>}
+      {!membersQuery.isLoading && !filtered.length && (
+        <p className="py-4 text-center text-xs text-[var(--ink-muted)]">
+          {all.length ? 'No member matches this filter.' : 'No members yet.'}
+        </p>
+      )}
+
+      <div className="mt-2 space-y-1.5">
+        {filtered.map((member) => {
+          const roleLabel = member.role === 'admin' ? 'Admin' : member.role === 'moderator' ? 'Moderator' : 'Member';
+          const roleClass =
+            member.role === 'admin'
+              ? 'bg-[#0b2318]/12 text-[#145538]'
+              : member.role === 'moderator'
+                ? 'bg-[#3a7bd5]/15 text-[#2a5fa8]'
+                : 'bg-white/50 text-[var(--ink-muted)]';
+          return (
+            <div key={member.id} className="flex items-center gap-2 rounded-xl bg-white/30 px-2 py-2">
+              <Avatar src={member.avatar} name={member.name} size="sm" verified={member.verified} />
+              <div className="min-w-0 flex-1">
+                <Link to={`/u/${member.handle}`} className="flex items-center gap-1 truncate text-[0.78rem] font-bold hover:underline">
+                  {member.name}
+                  {member.verified && <BadgeCheck size={12} className="flex-none text-[#2a5fa8]" />}
+                </Link>
+                <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                  @{member.handle}
+                  {member.createdAt ? ` · joined ${formatDate(member.createdAt)}` : ''}
+                </p>
+              </div>
+
+              {canManage && member.id !== me?.id ? (
+                <select
+                  value={member.role}
+                  disabled={action.isPending}
+                  onChange={(event) => changeRole(member, event.target.value as 'user' | 'moderator' | 'admin')}
+                  className="rounded-lg border border-white/60 bg-white/70 px-1.5 py-1 text-[0.66rem] font-bold text-[var(--ink)]"
+                  aria-label={`Role for ${member.name}`}
+                >
+                  <option value="user">Member</option>
+                  <option value="moderator">Moderator</option>
+                  <option value="admin">Admin</option>
+                </select>
+              ) : (
+                <span className={cn('flex-none rounded-full px-2 py-1 text-[0.58rem] font-extrabold uppercase tracking-wide', roleClass)}>
+                  {member.id === me?.id ? 'You · ' : ''}
+                  {roleLabel}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </GlassCard>
+  );
+}
+
+function VerificationPanel() {
+  const requests = useAdminVerifications();
+  const action = useAdminAction();
+
+  const review = async (request: AdminVerificationRequest, decision: 'approve' | 'reject') => {
+    let note: string | undefined;
+    if (decision === 'reject') {
+      const input = window.prompt(
+        `Why is @${request.user.handle} not verified yet? (optional, shared with them)`,
+      );
+      if (input === null) return;
+      note = input.trim() || undefined;
+    } else if (!window.confirm(`Verify @${request.user.handle}?`)) {
+      return;
+    }
+
+    try {
+      await action.mutateAsync({
+        path: `/admin/verifications/${request.userId}`,
+        method: 'post',
+        body: { action: decision, note },
+      });
+      toast.success(decision === 'approve' ? 'Member verified.' : 'Verification request declined.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-3">
+      <GlassCard className="p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="section-title flex items-center gap-1.5 text-[1rem]">
+              <BadgeCheck size={15} /> Verification requests
+            </h2>
+            <p className="mt-0.5 text-[0.66rem] text-[var(--ink-muted)]">
+              Members asking for a blue check. Approving grants it immediately.
+            </p>
+          </div>
+          <span className="flex-none rounded-full bg-[#e8bd58]/25 px-2 py-1 text-[0.62rem] font-extrabold text-[#8a5a00]">
+            {requests.data?.requests.length || 0} pending
+          </span>
+        </div>
+
+        {requests.isLoading && <PageLoader label="Loading verification requests" />}
+
+        {!requests.isLoading && !requests.data?.requests.length && (
+          <EmptyState
+            icon={<BadgeCheck size={22} />}
+            title="No pending verification requests"
+            description="When a member requests a blue check, it appears here for review."
+          />
+        )}
+
+        <div className="mt-3 space-y-2">
+          {requests.data?.requests.map((request) => (
+            <div key={request.userId} className="rounded-xl bg-white/35 p-2.5">
+              <div className="flex items-start gap-2.5">
+                <Avatar
+                  src={request.user.avatar}
+                  name={request.user.name}
+                  size="md"
+                  verified={request.user.verified}
+                />
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to={`/u/${request.user.handle}`}
+                    className="block truncate text-[0.82rem] font-bold hover:underline"
+                  >
+                    {request.user.name}
+                  </Link>
+                  <p className="truncate text-[0.64rem] text-[var(--ink-muted)]">
+                    @{request.user.handle} · joined {formatDate(request.user.createdAt)}
+                  </p>
+                  <p className="mt-0.5 flex items-center gap-1 text-[0.62rem] text-[var(--ink-muted)]">
+                    <Clock size={10} /> Requested {timeAgo(request.requestedAt)}
+                  </p>
+                  {request.user.bio && (
+                    <p className="mt-1 line-clamp-2 text-[0.68rem] leading-snug text-[var(--ink-soft)]">
+                      {request.user.bio}
+                    </p>
+                  )}
+                  <p className="mt-0.5 text-[0.6rem] text-[var(--ink-muted)]">
+                    {request.user.followersCount.toLocaleString()} followers · {request.user.postsCount.toLocaleString()} posts
+                  </p>
+                </div>
+                <span className="status-pill status-pending flex-none">Pending</span>
+              </div>
+              <div className="mt-2 flex gap-1.5">
+                <Button
+                  size="sm"
+                  className="flex-1 px-2 py-1.5 text-[0.7rem]"
+                  loading={action.isPending}
+                  onClick={() => review(request, 'approve')}
+                >
+                  <Check size={13} /> Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  className="flex-1 px-2 py-1.5 text-[0.7rem]"
+                  loading={action.isPending}
+                  onClick={() => review(request, 'reject')}
+                >
+                  <X size={13} /> Reject
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+
+      <GlassCard className="p-3">
+        <h2 className="section-title mb-1.5 text-[0.95rem]">How this works</h2>
+        <p className="text-[0.68rem] leading-relaxed text-[var(--ink-soft)]">
+          Members request verification from their profile. Every admin and moderator sees the request here and
+          in notifications. Approving adds the blue check and tells the member; rejecting sends your note back
+          so they know what to improve.
+        </p>
+      </GlassCard>
     </div>
   );
 }

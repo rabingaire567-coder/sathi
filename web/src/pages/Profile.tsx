@@ -299,6 +299,11 @@ export default function Profile() {
                   <ShieldCheck size={12} /> Admin
                 </span>
               )}
+              {user.role === 'moderator' && (
+                <span className="chip">
+                  <ShieldCheck size={12} /> Moderator
+                </span>
+              )}
             </div>
           </div>
 

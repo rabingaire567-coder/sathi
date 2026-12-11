@@ -54,3 +54,10 @@ export function requireAdmin(req: AuthRequest, res: Response, next: NextFunction
   }
   next();
 }
+
+export function requireStaff(req: AuthRequest, res: Response, next: NextFunction) {
+  if (req.userRole !== 'admin' && req.userRole !== 'moderator') {
+    return res.status(403).json({ error: 'Moderator access required.' });
+  }
+  next();
+}

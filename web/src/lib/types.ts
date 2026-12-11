@@ -587,6 +587,27 @@ export interface AdminMember {
   verified: boolean;
   coins: number;
   balance: number;
+  bio?: string;
+  followersCount?: number;
+  postsCount?: number;
+  createdAt: string;
+}
+
+export interface AdminVerificationRequest {
+  userId: string;
+  requestedAt: string;
+  user: {
+    id: string;
+    name: string;
+    handle: string;
+    avatar?: string | null;
+    bio?: string;
+    verified: boolean;
+    verifiedUntil?: string | null;
+    followersCount: number;
+    postsCount: number;
+    createdAt: string;
+  };
 }
 
 export interface AdminGift extends Gift {

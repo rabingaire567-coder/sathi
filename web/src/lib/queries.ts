@@ -11,6 +11,7 @@ import type {
   AdminGift,
   AdminMember,
   AdminOverview,
+  AdminVerificationRequest,
   Agency,
   AgencyTask,
   AnalyticsData,
@@ -106,6 +107,7 @@ export const qk = {
   adminDisputes: ['admin-disputes'] as const,
   adminAudit: ['admin-audit'] as const,
   adminMembers: (q: string) => ['admin-members', q] as const,
+  adminVerifications: ['admin-verifications'] as const,
   adminGifts: ['admin-gifts'] as const,
   coinTransfers: ['coin-transfers'] as const,
 };
@@ -1495,7 +1497,14 @@ export function useAdminMembers(q: string) {
   return useQuery({
     queryKey: qk.adminMembers(q),
     queryFn: () => api.get<{ members: AdminMember[] }>('/admin/members', { q }),
-    enabled: q.trim().length > 0,
+  });
+}
+
+export function useAdminVerifications() {
+  return useQuery({
+    queryKey: qk.adminVerifications,
+    queryFn: () =>
+      api.get<{ requests: AdminVerificationRequest[] }>('/admin/verifications'),
   });
 }
 

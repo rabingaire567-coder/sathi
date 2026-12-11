@@ -201,6 +201,12 @@ export default function Settings() {
                     <span className="font-bold text-[#0f6b46]">Admin</span>
                   </>
                 )}
+                {profile.role === 'moderator' && (
+                  <>
+                    <span>·</span>
+                    <span className="font-bold text-[#2a5fa8]">Moderator</span>
+                  </>
+                )}
               </p>
             </div>
             <Link to="/settings/profile" className="icon-btn h-9 w-9 bg-white/40" aria-label="Edit profile">
@@ -258,7 +264,7 @@ export default function Settings() {
           </div>
         ))}
 
-        {profile?.role === 'admin' && (
+        {(profile?.role === 'admin' || profile?.role === 'moderator') && (
           <Link
             to="/admin"
             className="glass card flex items-center gap-2.5 p-3 transition hover:bg-white/45"
@@ -267,8 +273,14 @@ export default function Settings() {
               <SettingsIcon size={16} />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[0.82rem] font-bold">Admin console</p>
-              <p className="text-[0.66rem] text-[var(--ink-muted)]">Payouts, monetization, agencies and money loaders</p>
+              <p className="text-[0.82rem] font-bold">
+                {profile.role === 'admin' ? 'Admin console' : 'Moderator console'}
+              </p>
+              <p className="text-[0.66rem] text-[var(--ink-muted)]">
+                {profile.role === 'admin'
+                  ? 'Payouts, monetization, agencies and money loaders'
+                  : 'Reports, listings and verification requests'}
+              </p>
             </div>
             <ArrowRight size={16} className="text-[var(--ink-muted)]" />
           </Link>
