@@ -110,22 +110,22 @@ The APK must point at the public URL, not a tunnel:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-online-apk.ps1 `
-  -ApiUrl https://YOUR-APP.onrender.com -Version 1.1.5
+  -ApiUrl https://YOUR-APP.onrender.com -Version 1.1.6
 ```
 
-That produces `release/sathi-1.1.5-online.apk` (versionCode 10) and copies it to
+That produces `release/sathi-1.1.6-online.apk` (versionCode 11) and copies it to
 the Desktop. Install it on a phone using mobile data and check: login, upload a
 photo, send a message, open the wallet.
 
 Publish it for testers with a public GitHub release:
 
 ```powershell
-gh release create v1.1.5 release/sathi-1.1.5-online.apk release/sathi-1.1.5-online.aab `
-  --title "Sathi 1.1.5" --notes "Public test build. API: https://YOUR-APP.onrender.com"
+gh release create v1.1.6 release/sathi-1.1.6-online.apk release/sathi-1.1.6-online.aab `
+  --title "Sathi 1.1.6" --notes "Public test build. API: https://YOUR-APP.onrender.com"
 ```
 
 Then share the asset link:
-`https://github.com/rabingaire567-coder/sathi/releases/download/v1.1.5/sathi-1.1.5-online.apk`
+`https://github.com/rabingaire567-coder/sathi/releases/download/v1.1.6/sathi-1.1.6-online.apk`
 
 ## Troubleshooting
 
