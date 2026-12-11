@@ -33,18 +33,21 @@ usersRouter.post(
     });
     if (recent) throw new HttpError(429, 'You already requested verification today. Please wait for review.');
 
-    const admins = await prisma.user.findMany({ where: { role: 'admin' }, select: { id: true } });
-    if (admins.length) {
-      await prisma.notification.createMany({
-        data: admins.map((admin) => ({
-          userId: admin.id,
+    const staff = await prisma.user.findMany({
+      where: { role: { in: ['admin', 'moderator'] } },
+      select: { id: true },
+    });
+    await Promise.all(
+      staff.map((member) =>
+        notify({
+          userId: member.id,
           actorId: user.id,
           type: 'verification_request',
           text: `${user.name} (@${user.handle}) requested profile verification.`,
           link: '/admin',
-        })),
-      });
-    }
+        }),
+      ),
+    );
 
     res.status(201).json({ ok: true, message: 'Request sent to the Sathi team.' });
   }),
