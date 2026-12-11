@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -35,6 +35,8 @@ import { useMe, useSuggestions, useGlobalSearch, useFollow } from '../lib/querie
 import { useDebouncedValue } from '../lib/hooks';
 import { useToastStore } from '../store/toast';
 import { connectSocket, disconnectSocket, getSocket } from '../lib/socket';
+import { api } from '../lib/api';
+import { LiveNotificationStack, type LivePopup } from './LiveNotificationStack';
 
 type NavItem = {
   to: string;
@@ -42,6 +44,36 @@ type NavItem = {
   icon: LucideIcon;
   badge?: number;
   end?: boolean;
+};
+
+type NotificationEvent = {
+  id: string;
+  type: string;
+  text: string;
+  link?: string | null;
+  createdAt?: string;
+  unread?: number;
+  actor?: {
+    id: string;
+    name: string;
+    handle: string;
+    avatar?: string | null;
+    verified?: boolean;
+  } | null;
+};
+
+type MessageEvent = {
+  id: string;
+  conversationId: string;
+  content: string;
+  createdAt?: string;
+  senderId: string;
+  sender?: {
+    id: string;
+    name: string;
+    handle: string;
+    avatar?: string | null;
+  };
 };
 
 export function AppShell() {
@@ -57,6 +89,9 @@ export function AppShell() {
   const me = useMe();
   const [searchOpen, setSearchOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [popups, setPopups] = useState<LivePopup[]>([]);
+  const popupTimers = useRef(new Map<string, number>());
+  const pathRef = useRef(location.pathname);
 
   useEffect(() => {
     if (!me.data) return;
@@ -65,34 +100,123 @@ export function AppShell() {
   }, [me.data, setUser, setBadges]);
 
   useEffect(() => {
+    pathRef.current = location.pathname;
+  }, [location.pathname]);
+
+  const dismissPopup = useCallback((key: string) => {
+    const timer = popupTimers.current.get(key);
+    if (timer) window.clearTimeout(timer);
+    popupTimers.current.delete(key);
+    setPopups((prev) => prev.filter((item) => item.key !== key));
+  }, []);
+
+  const pushPopup = useCallback((popup: LivePopup) => {
+    setPopups((prev) => [popup, ...prev.filter((item) => item.key !== popup.key)].slice(0, 3));
+    const previous = popupTimers.current.get(popup.key);
+    if (previous) window.clearTimeout(previous);
+    const timer = window.setTimeout(() => {
+      popupTimers.current.delete(popup.key);
+      setPopups((prev) => prev.filter((item) => item.key !== popup.key));
+    }, 6500);
+    popupTimers.current.set(popup.key, timer);
+  }, []);
+
+  useEffect(() => {
+    const timers = popupTimers.current;
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  const openPopup = async (item: LivePopup) => {
+    dismissPopup(item.key);
+    if (item.kind === 'notification' && item.notificationId) {
+      try {
+        await api.post(`/notifications/${item.notificationId}/read`);
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        queryClient.invalidateQueries({ queryKey: ['me'] });
+      } catch {
+        // Opening the target is still useful if marking read fails.
+      }
+    }
+    if (item.kind === 'message') {
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['messages'] });
+    }
+    if (item.link) navigate(item.link);
+    else navigate('/notifications');
+  };
+
+  useEffect(() => {
     if (!token) return;
     const socket = connectSocket();
     if (!socket) return;
-    const onMessage = () => {
+
+    const refreshMessages = () => {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
       queryClient.invalidateQueries({ queryKey: ['messages'] });
       queryClient.invalidateQueries({ queryKey: ['me'] });
     };
+
+    const onMessageNew = (payload: MessageEvent) => {
+      refreshMessages();
+      if (payload.senderId === useAuthStore.getState().user?.id) return;
+      if (pathRef.current === `/messages/${payload.conversationId}`) return;
+      if (document.visibilityState !== 'visible') return;
+      pushPopup({
+        key: `message-${payload.id}`,
+        kind: 'message',
+        title: payload.sender?.name || 'New message',
+        text: payload.content,
+        link: `/messages/${payload.conversationId}`,
+        avatar: payload.sender?.avatar,
+        type: 'message',
+        createdAt: payload.createdAt,
+      });
+    };
+
     const onUpdated = () => {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
     };
-    const onNotification = () => {
+
+    const onNotificationNew = (payload: NotificationEvent) => {
+      queryClient.invalidateQueries({ queryKey: ['me'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (document.visibilityState !== 'visible') return;
+      const actor = payload.actor || null;
+      pushPopup({
+        key: `notification-${payload.id}`,
+        kind: 'notification',
+        title: actor?.name || 'Sathi',
+        text: payload.text,
+        link: payload.link || '/notifications',
+        avatar: actor?.avatar,
+        verified: actor?.verified,
+        type: payload.type,
+        createdAt: payload.createdAt,
+        notificationId: payload.id,
+      });
+    };
+
+    const onNotificationChanged = () => {
       queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     };
-    socket.on('message:new', onMessage);
-    socket.on('message:deleted', onMessage);
+
+    socket.on('message:new', onMessageNew);
+    socket.on('message:deleted', refreshMessages);
     socket.on('conversation:updated', onUpdated);
-    socket.on('notification:new', onNotification);
-    socket.on('notification:read', onNotification);
+    socket.on('notification:new', onNotificationNew);
+    socket.on('notification:read', onNotificationChanged);
     return () => {
-      socket.off('message:new', onMessage);
-      socket.off('message:deleted', onMessage);
+      socket.off('message:new', onMessageNew);
+      socket.off('message:deleted', refreshMessages);
       socket.off('conversation:updated', onUpdated);
-      socket.off('notification:new', onNotification);
-      socket.off('notification:read', onNotification);
+      socket.off('notification:new', onNotificationNew);
+      socket.off('notification:read', onNotificationChanged);
     };
-  }, [token, queryClient]);
+  }, [token, queryClient, pushPopup]);
 
   useEffect(() => () => disconnectSocket(), []);
 
@@ -144,6 +268,8 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh">
+      <LiveNotificationStack items={popups} onOpen={openPopup} onDismiss={dismissPopup} />
+
       {/* Desktop sidebar */}
       <aside className="side-rail fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col px-4 py-5 lg:flex">
         <Link to="/" className="mb-6 flex items-center justify-between px-2">

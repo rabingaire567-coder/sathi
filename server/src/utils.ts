@@ -188,10 +188,18 @@ export async function notify(params: {
   link?: string;
 }) {
   if (params.actorId && params.actorId === params.userId) return;
-  const recipient = await prisma.user.findUnique({
-    where: { id: params.userId },
-    select: { notificationPrefs: true },
-  });
+  const [recipient, actor] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: params.userId },
+      select: { notificationPrefs: true },
+    }),
+    params.actorId
+      ? prisma.user.findUnique({
+          where: { id: params.actorId },
+          select: { id: true, name: true, handle: true, avatar: true, verified: true },
+        })
+      : Promise.resolve(null),
+  ]);
   if (!recipient) return;
 
   const prefKey = NOTIFICATION_PREF[params.type];
@@ -220,6 +228,15 @@ export async function notify(params: {
     link: notification.link,
     createdAt: notification.createdAt,
     unread,
+    actor: actor
+      ? {
+          id: actor.id,
+          name: actor.name,
+          handle: actor.handle,
+          avatar: actor.avatar,
+          verified: actor.verified,
+        }
+      : null,
   });
 }
 

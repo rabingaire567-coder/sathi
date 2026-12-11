@@ -773,6 +773,17 @@ select.field {
   }
 }
 
+@keyframes dropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes shimmer {
   0% {
     background-position: -400px 0;
@@ -800,6 +811,10 @@ select.field {
 
 .animate-pop {
   animation: popIn 0.22s ease both;
+}
+
+.animate-drop-in {
+  animation: dropIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .skeleton {
