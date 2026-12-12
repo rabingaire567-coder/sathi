@@ -216,15 +216,15 @@ coinsRouter.get(
 
     const stats = await loadersStats(profiles.map((profile) => profile.userId));
     // The 1.1.6 Android bundle still reads stockCoins in its old buy sheet.
-    // Native requests keep the field until users update; the web API and the
-    // new UI never expose loader point balances publicly.
+    // Keep the field for native requests so those phones do not crash, but
+    // always send 0: a loader's real point balance is never public.
     const nativeApp = /^https:\/\/localhost$|^capacitor:\/\/localhost$/.test(
       String(req.header('origin') || ''),
     );
     res.json({
       loaders: profiles.map((profile) => ({
         ...loaderView(profile, profile.user, stats.get(profile.userId)),
-        ...(nativeApp ? { stockCoins: profile.stockCoins } : {}),
+        ...(nativeApp ? { stockCoins: 0 } : {}),
       })),
     });
   }),
