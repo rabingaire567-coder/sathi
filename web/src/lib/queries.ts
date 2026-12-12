@@ -1169,6 +1169,7 @@ export function useCoinRequests() {
   return useQuery({
     queryKey: qk.coinRequests,
     queryFn: () => api.get<{ requests: CoinSale[] }>('/coins/requests'),
+    refetchInterval: 15_000,
   });
 }
 
@@ -1197,6 +1198,19 @@ export function useRequestCoins() {
           paymentNote: string;
         };
       }>('/coins/request', body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.coinRequests });
+      queryClient.invalidateQueries({ queryKey: qk.coinHistory });
+      queryClient.invalidateQueries({ queryKey: qk.notifications });
+    },
+  });
+}
+
+export function useAttachCoinProof() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, proof }: { id: string; proof: string }) =>
+      api.post<{ request: CoinSale }>(`/coins/requests/${id}/payment-proof`, { proof }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.coinRequests });
       queryClient.invalidateQueries({ queryKey: qk.coinHistory });
@@ -1273,7 +1287,7 @@ export function useLoaderStockPayment(enabled = true) {
 export function useRequestLoaderStock() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { coins: number; note?: string }) =>
+    mutationFn: (body: { coins: number; note?: string; paymentProof: string }) =>
       api.post<{ order: LoaderOrder }>('/loader/orders', body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.loaderOrders });
@@ -1313,6 +1327,7 @@ export function useLoaderRequests(enabled = true) {
     queryKey: qk.loaderRequests,
     queryFn: () => api.get<{ requests: CoinSale[] }>('/loader/requests'),
     enabled,
+    refetchInterval: 10_000,
   });
 }
 

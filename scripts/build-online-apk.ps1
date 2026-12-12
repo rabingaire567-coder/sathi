@@ -11,7 +11,7 @@
 param(
   [Parameter(Mandatory = $true)]
   [string]$ApiUrl,
-  [string]$Version = '1.1.7'
+  [string]$Version = '1.1.8'
 )
 
 $ErrorActionPreference = 'Stop'

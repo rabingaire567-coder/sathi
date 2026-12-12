@@ -30,6 +30,7 @@ import {
   PageLoader,
   Tabs,
 } from '../components/ui';
+import { ZoomImage } from '../components/ZoomImage';
 import {
   useApplyLoader,
   useCancelLoaderStock,
@@ -46,7 +47,7 @@ import {
   useUpdateLoaderProfile,
   useUpload,
 } from '../lib/queries';
-import { cn, formatDate, formatNpr, mediaUrl, statusClass, timeAgo } from '../lib/utils';
+import { cn, formatDate, formatNpr, statusClass, timeAgo } from '../lib/utils';
 import { toast } from '../store/toast';
 
 type LoaderTab = 'requests' | 'sales' | 'stock';
@@ -80,6 +81,7 @@ export default function MoneyLoader() {
   const [note, setNote] = useState('');
   const [stockCoins, setStockCoins] = useState('1000');
   const [stockNote, setStockNote] = useState('');
+  const [stockProof, setStockProof] = useState('');
   const [qrNote, setQrNote] = useState('');
 
   useEffect(() => {
@@ -185,6 +187,21 @@ export default function MoneyLoader() {
     }
   };
 
+  const uploadStockProof = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose a screenshot image (JPG, PNG or WEBP).');
+      return;
+    }
+    try {
+      const saved = await upload.mutateAsync(file);
+      setStockProof(saved.url);
+      toast.success('Payment screenshot added.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
   const submitStockRequest = async () => {
     const amount = Number(stockCoins);
     const min = stockPayment.data?.minCoins || 100;
@@ -193,12 +210,25 @@ export default function MoneyLoader() {
       toast.error(`Enter points between ${min} and ${max.toLocaleString()}, in steps of 100.`);
       return;
     }
+    if ((me.data?.pendingStockRequests || 0) > 0) {
+      toast.error('You already have a pending point request. Wait for Sathi or cancel it first.');
+      return;
+    }
+    if (!stockProof) {
+      toast.error('Upload your payment screenshot before sending the request.');
+      return;
+    }
     try {
-      await requestStock.mutateAsync({ coins: amount, note: stockNote.trim() || undefined });
+      await requestStock.mutateAsync({
+        coins: amount,
+        note: stockNote.trim() || undefined,
+        paymentProof: stockProof,
+      });
       toast.success(
-        `Request sent for ${amount.toLocaleString()} points. Sathi will verify your payment and send them.`,
+        `Request sent for ${amount.toLocaleString()} points. Sathi will check your screenshot and send them.`,
       );
       setStockNote('');
+      setStockProof('');
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -384,10 +414,13 @@ export default function MoneyLoader() {
 
             {stockPayment.data?.qr ? (
               <div className="mt-2 rounded-2xl border border-[#c59a2c]/25 bg-white/40 p-3 text-center">
-                <img
-                  src={mediaUrl(stockPayment.data.qr)}
+                <ZoomImage
+                  src={stockPayment.data.qr}
                   alt="Sathi payment QR"
-                  className="mx-auto h-44 w-44 rounded-xl border border-white/70 bg-white object-contain p-1.5"
+                  title={`Pay ${formatNpr(stockAmountNpr)} to Sathi`}
+                  className="mx-auto h-44 w-44 rounded-xl"
+                  hint
+                  hintText="Tap the QR to zoom for scanning or a screenshot"
                 />
                 {stockPayment.data.note && (
                   <p className="mt-1.5 text-[0.64rem] text-[var(--ink-muted)]">{stockPayment.data.note}</p>
@@ -426,12 +459,65 @@ export default function MoneyLoader() {
                 maxLength={200}
               />
             </Field>
-            <Button full loading={requestStock.isPending} onClick={submitStockRequest}>
+
+            <p className="text-[0.7rem] font-bold text-[var(--ink-soft)]">Payment screenshot (required)</p>
+            {stockProof ? (
+              <div className="flex items-center gap-2 rounded-2xl bg-white/35 p-2">
+                <ZoomImage
+                  src={stockProof}
+                  alt="Your payment screenshot"
+                  title="Your payment screenshot"
+                  className="h-16 w-16 flex-none rounded-lg"
+                  imgClassName="h-full w-full object-cover"
+                  hint={false}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1 text-[0.66rem] font-bold text-[#0f6b46]">
+                    <CheckCircle2 size={12} /> Screenshot ready
+                  </p>
+                  <p className="text-[0.6rem] text-[var(--ink-muted)]">Sathi will check it before sending points.</p>
+                </div>
+                <label className="flex-none cursor-pointer text-[0.62rem] font-bold text-[var(--ink-muted)] underline">
+                  Replace
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(event) => {
+                      void uploadStockProof(event.target.files?.[0]);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            ) : (
+              <label className="btn btn-soft flex w-full cursor-pointer items-center justify-center gap-1.5 py-2 text-[0.72rem]">
+                <ImagePlus size={14} />
+                {upload.isPending ? 'Uploading…' : 'Upload payment screenshot'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(event) => {
+                    void uploadStockProof(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+            )}
+
+            <Button
+              full
+              loading={requestStock.isPending}
+              disabled={!stockProof || (me.data.pendingStockRequests || 0) > 0}
+              onClick={submitStockRequest}
+            >
               <Send size={15} /> I paid — request points
             </Button>
             {(me.data.pendingStockRequests || 0) > 0 && (
               <p className="mt-1.5 text-center text-[0.64rem] font-semibold text-[#8a5a00]">
-                {me.data.pendingStockRequests} point request waiting for Sathi verification.
+                {me.data.pendingStockRequests} point request waiting for Sathi verification. Finish or cancel it
+                before sending another.
               </p>
             )}
           </GlassCard>
@@ -447,10 +533,13 @@ export default function MoneyLoader() {
 
             <div className="mt-2 flex items-center gap-3">
               {profile?.paymentQr ? (
-                <img
-                  src={mediaUrl(profile.paymentQr)}
+                <ZoomImage
+                  src={profile.paymentQr}
                   alt="My payment QR"
-                  className="h-28 w-28 flex-none rounded-xl border border-white/70 bg-white object-contain p-1"
+                  title="My payment QR"
+                  className="h-28 w-28 flex-none rounded-xl"
+                  hint={false}
+                  caption="Tap to view large or take a screenshot to share."
                 />
               ) : (
                 <span className="flex h-28 w-28 flex-none items-center justify-center rounded-xl border border-dashed border-white/70 bg-white/30">
@@ -592,14 +681,40 @@ export default function MoneyLoader() {
                       {sale.note}
                     </p>
                   )}
-                  <p className="mt-1.5 text-[0.62rem] text-[var(--ink-muted)]">
-                    Check your QR payment for {formatNpr(sale.amountNpr)} first, then tap Send.
-                  </p>
+
+                  {sale.paymentProof ? (
+                    <div className="mt-2 flex items-center gap-2 rounded-xl bg-white/40 p-2">
+                      <ZoomImage
+                        src={sale.paymentProof}
+                        alt={`Payment screenshot from ${sale.buyer?.name || 'the buyer'}`}
+                        title={`Payment screenshot from ${sale.buyer?.name || 'the buyer'}`}
+                        className="h-16 w-16 flex-none rounded-lg"
+                        imgClassName="h-full w-full object-cover"
+                        hint={false}
+                        caption="Check this matches the amount and your QR before sending points."
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-1 text-[0.66rem] font-bold text-[#0f6b46]">
+                          <CheckCircle2 size={12} /> Payment screenshot
+                        </p>
+                        <p className="text-[0.6rem] leading-snug text-[var(--ink-muted)]">
+                          Tap to zoom. Check {formatNpr(sale.amountNpr)} was received, then tap Send.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-2 rounded-lg bg-[#f4e3b8]/60 px-2 py-1.5 text-[0.62rem] font-semibold text-[#6b4d0b]">
+                      Waiting for the buyer to upload the payment screenshot. You can’t send the points until it
+                      arrives.
+                    </p>
+                  )}
+
                   <div className="mt-2 flex gap-1.5">
                     <Button
                       size="sm"
                       className="flex-1 px-2 py-1.5 text-[0.7rem]"
                       loading={complete.isPending}
+                      disabled={!sale.paymentProof}
                       onClick={() => completeRequest(sale.id)}
                     >
                       <Send size={13} /> Send {sale.coins.toLocaleString()} points
@@ -658,6 +773,16 @@ export default function MoneyLoader() {
                   {orders.data?.orders.map((order) => (
                     <div key={order.id} className="rounded-xl bg-white/30 px-2.5 py-2">
                       <div className="flex items-center gap-2">
+                        {order.paymentProof && (
+                          <ZoomImage
+                            src={order.paymentProof}
+                            alt="Your payment screenshot"
+                            title="Your payment screenshot"
+                            className="h-11 w-11 flex-none rounded-lg"
+                            imgClassName="h-full w-full object-cover"
+                            hint={false}
+                          />
+                        )}
                         <div className="min-w-0 flex-1">
                           <p className="text-[0.76rem] font-bold">{order.coins.toLocaleString()} points</p>
                           <p className="text-[0.6rem] text-[var(--ink-muted)]">

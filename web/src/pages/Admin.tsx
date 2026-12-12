@@ -31,6 +31,7 @@ import {
   PageLoader,
   Tabs,
 } from '../components/ui';
+import { ZoomImage } from '../components/ZoomImage';
 import {
   useAdminAction,
   useAdminAgencies,
@@ -221,9 +222,13 @@ function AdminConsole() {
 
   const deliverOrder = async (order: LoaderOrder) => {
     const name = order.loader?.name || 'this loader';
+    if (!order.paymentProof) {
+      toast.error('The loader has not uploaded a payment screenshot yet.');
+      return;
+    }
     if (
       !window.confirm(
-        `Send ${order.coins.toLocaleString()} points to ${name}? Only do this after checking the ${formatNpr(order.amountNpr)} payment.`,
+        `Send ${order.coins.toLocaleString()} points to ${name}? Only do this after checking the ${formatNpr(order.amountNpr)} payment screenshot.`,
       )
     ) {
       return;
@@ -591,6 +596,17 @@ function AdminConsole() {
                   )}
                 >
                   <div className="flex items-center gap-2">
+                    {order.paymentProof && (
+                      <ZoomImage
+                        src={order.paymentProof}
+                        alt={`Payment screenshot from ${order.loader?.name || 'loader'}`}
+                        title={`Payment screenshot from ${order.loader?.name || 'loader'}`}
+                        className="h-12 w-12 flex-none rounded-lg"
+                        imgClassName="h-full w-full object-cover"
+                        hint={false}
+                        caption={`Check this matches ${formatNpr(order.amountNpr)} before sending points.`}
+                      />
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[0.76rem] font-bold">
                         {order.loader?.name || 'Loader'} · {order.coins.toLocaleString()} points
@@ -604,12 +620,18 @@ function AdminConsole() {
                     </div>
                     <span className={statusClass(order.status)}>{order.status}</span>
                   </div>
+                  {order.status === 'pending' && !order.paymentProof && (
+                    <p className="mt-1.5 rounded-lg bg-[#f4e3b8]/60 px-2 py-1.5 text-[0.62rem] font-semibold text-[#6b4d0b]">
+                      Waiting for the loader to upload the payment screenshot.
+                    </p>
+                  )}
                   {order.status === 'pending' && (
                     <div className="mt-1.5 flex gap-1.5">
                       <Button
                         size="sm"
                         className="flex-1 px-2 py-1.5 text-[0.68rem]"
                         loading={action.isPending}
+                        disabled={!order.paymentProof}
                         onClick={() => deliverOrder(order)}
                       >
                         <Send size={12} /> Payment received · send points

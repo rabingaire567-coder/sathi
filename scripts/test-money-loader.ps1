@@ -78,15 +78,48 @@ if ($sitaAfter -eq ($sitaBefore + 200)) {
   Ok 'loader/sell' "sita +200 coins ($sitaBefore -> $sitaAfter), NPR $($sell.sale.amountNpr)"
 } else { Bad 'loader/sell' "balance $sitaBefore -> $sitaAfter" }
 
-# 8. Buyer requests coins
+# 8. Buyer requests coins (cancel any stale pending request first)
+$existing = Invoke-RestMethod "$BaseUrl/coins/requests" -Headers $SH
+foreach ($row in $existing.requests) {
+  if ($row.status -eq 'pending') {
+    $null = Invoke-RestMethod "$BaseUrl/coins/requests/$($row.id)/cancel" -Method Post -Headers $SH
+  }
+}
 $request = Invoke-RestMethod "$BaseUrl/coins/request" -Method Post -Headers $SH -ContentType 'application/json' `
   -Body (@{ loaderId = $tej.user.id; coins = 300; note = 'Paying cash today' } | ConvertTo-Json)
 Ok 'coins/request' "id=$($request.request.id) amount=NPR $($request.request.amountNpr)"
 
-# 9. Loader completes the request
+$secondBlocked = $false
+try {
+  $null = Invoke-RestMethod "$BaseUrl/coins/request" -Method Post -Headers $SH -ContentType 'application/json' `
+    -Body (@{ loaderId = $tej.user.id; coins = 300 } | ConvertTo-Json)
+} catch {
+  if ($_.ErrorDetails.Message -match 'pending coin request') {
+    $secondBlocked = $true
+    Ok 'one request at a time' 'second pending request rejected'
+  }
+}
+if (-not $secondBlocked) { Bad 'one request at a time' 'second request was allowed' }
+
+# 9. Loader cannot send without a screenshot; buyer uploads proof first
 $incoming = Invoke-RestMethod "$BaseUrl/loader/requests" -Headers $TH
 $match = $incoming.requests | Where-Object { $_.id -eq $request.request.id }
 if ($match) {
+  $blocked = $false
+  try {
+    $null = Invoke-RestMethod "$BaseUrl/loader/sales/$($request.request.id)/complete" -Method Post -Headers $TH
+  } catch {
+    if ($_.ErrorDetails.Message -match 'payment screenshot') {
+      $blocked = $true
+      Ok 'screenshot required' 'complete rejected before proof'
+    }
+  }
+  if (-not $blocked) { Bad 'screenshot required' 'complete was allowed without proof' }
+
+  $null = Invoke-RestMethod "$BaseUrl/coins/requests/$($request.request.id)/payment-proof" -Method Post -Headers $SH -ContentType 'application/json' `
+    -Body (@{ proof = '/uploads/test-payment-proof.png' } | ConvertTo-Json)
+  Ok 'payment screenshot' 'buyer proof attached'
+
   $null = Invoke-RestMethod "$BaseUrl/loader/sales/$($request.request.id)/complete" -Method Post -Headers $TH
   $sitaAfter2 = (Invoke-RestMethod "$BaseUrl/auth/me" -Headers $SH).user.coins
   Ok 'loader complete request' "sita coins now $sitaAfter2"

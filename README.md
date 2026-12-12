@@ -119,7 +119,7 @@ Live, always-on public instance (free Render web service + free Postgres):
 | --- | --- |
 | Web app | <https://sathi-r34l.onrender.com> |
 | Android APK | <https://sathi-r34l.onrender.com/download/sathi.apk> |
-| Version | 1.1.7 (versionCode 12) |
+| Version | 1.1.8 (versionCode 13) |
 | Setup guide | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) |
 
 The APK is signed, bundled with its own web assets and talks to the public API, so it
@@ -143,17 +143,23 @@ display a payment QR, and the person paying sends a request with the amount fill
 | 1 | User | Applies to become a money loader |
 | 2 | Admin | Approves the loader, sets wholesale and retail rates |
 | 3 | Admin | Uploads Sathi's payment QR and note in the admin console |
-| 4 | Loader | Scans the QR, pays, then requests up to 5,000 points (steps of 100) |
-| 5 | Admin | Verifies the payment and sends the points to the loader |
+| 4 | Loader | Scans the QR, pays, uploads the payment screenshot, then requests up to 5,000 points (steps of 100) |
+| 5 | Admin | Checks the screenshot and payment, then sends the points to the loader |
 | 6 | Loader | Uploads their own payment QR and note for buyers |
-| 7 | Buyer | Picks a loader and amount, scans, pays, then sends the request |
-| 8 | Loader | Verifies the payment and taps **Send**; the buyer receives coins |
-| 9 | Buyer | Rates the loader 1–5 stars; rating and sales count are public |
-| 10 | Admin | Records cash settlements in either direction |
+| 7 | Buyer | Picks a loader and amount, taps the QR to zoom, pays, then sends the request |
+| 8 | Buyer | Uploads the payment screenshot so the loader can check it |
+| 9 | Loader | Checks the screenshot, taps **Send**, and the buyer receives coins |
+| 10 | Buyer | Rates the loader 1–5 stars; rating and sales count are public |
+| 11 | Admin | Records cash settlements in either direction |
 
 Default rates: **NPR 100 per 100 points wholesale**, **NPR 120 per 100 coins retail**.
 The loader keeps the difference. Points and personal coins are separate balances, and a
 loader must buy personal coins from another loader. No loader's point balance is public.
+
+Payment QRs open full-screen when tapped so they are easy to scan or screenshot. Both
+purchase flows require a payment screenshot, and the person releasing the coins can only
+do so after it arrives. Each buyer can have one pending coin request, and each loader can
+have one pending point request; finish or cancel it before starting another.
 
 ```powershell
 # Run the full end-to-end loader test
@@ -161,28 +167,29 @@ powershell -ExecutionPolicy Bypass -File scripts/test-money-loader.ps1
 ```
 
 The loader suite covers config, application, admin approval, points, selling, buyer
-requests, history and the oversell guard. The QR flow was also tested end to end: admin
-payment QR, a 5,000-point request, points delivered, a buyer purchase, one-tap Send and a
-buyer rating, with loader point balances hidden from the public directory.
+requests, screenshot proof, one-at-a-time enforcement, history and the oversell guard.
+The QR flow was also tested end to end: admin payment QR, a 5,000-point request, points
+delivered, a buyer purchase, screenshot checking, one-tap Send and a buyer rating, with
+loader point balances hidden from the public directory.
 
 ---
 
 ## Android
 
 The Capacitor project lives in `web/android`. App ID `np.com.sathi.app`, name **Sathi**,
-version `1.1.7` (versionCode `12`). Google Sign-In is wired for both the native app and
+version `1.1.8` (versionCode `13`). Google Sign-In is wired for both the native app and
 the web build — see **[docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md)**.
 
 Pre-built artifacts are in `release/`:
 
 | File | Use |
 | --- | --- |
-| `sathi-1.1.7-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
-| `sathi-1.1.7-online.aab` | Same build as an app bundle |
-| `sathi-1.1.7-online-debug.apk` | Debug-signed copy for test installs |
+| `sathi-1.1.8-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
+| `sathi-1.1.8-online.aab` | Same build as an app bundle |
+| `sathi-1.1.8-online-debug.apk` | Debug-signed copy for test installs |
 
 The APK is also served at <https://sathi-r34l.onrender.com/download/sathi.apk> and attached
-to GitHub release `v1.1.7`. It works on mobile data anywhere; the PC does not need to be
+to GitHub release `v1.1.8`. It works on mobile data anywhere; the PC does not need to be
 on. The web assets are bundled, so web changes need a new APK for installed native users.
 The older LAN/tunnel instructions remain in [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
 

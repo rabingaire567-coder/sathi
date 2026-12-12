@@ -230,6 +230,12 @@ coinsRouter.get(
   }),
 );
 
+const paymentProofSchema = z
+  .string({ required_error: 'Upload your payment screenshot.' })
+  .trim()
+  .min(1, 'Upload your payment screenshot.')
+  .max(500);
+
 const requestSchema = z.object({
   loaderId: z.string().trim().min(1, 'Choose a money loader.'),
   coins: coinsSchema,
@@ -254,6 +260,16 @@ coinsRouter.post(
     const buyer = await prisma.user.findUnique({ where: { id: req.userId! } });
     if (!buyer) throw new HttpError(404, 'Account not found.');
 
+    const pending = await prisma.coinSale.count({
+      where: { buyerId: buyer.id, status: 'pending' },
+    });
+    if (pending > 0) {
+      throw new HttpError(
+        409,
+        'You already have a pending coin request. Finish it or cancel it before sending another.',
+      );
+    }
+
     const amountNpr = nprForCoins(body.coins, loader.loaderProfile.retailRate);
     const sale = await prisma.coinSale.create({
       data: {
@@ -266,14 +282,12 @@ coinsRouter.post(
       },
     });
 
-    await prisma.notification.create({
-      data: {
-        userId: loader.id,
-        actorId: buyer.id,
-        type: 'coins',
-        text: `${buyer.name} requested ${body.coins} coins (NPR ${amountNpr.toLocaleString()}).`,
-        link: '/money-loader',
-      },
+    await notify({
+      userId: loader.id,
+      actorId: buyer.id,
+      type: 'coins',
+      text: `${buyer.name} requested ${body.coins} coins (NPR ${amountNpr.toLocaleString()}).`,
+      link: '/money-loader',
     });
 
     res.status(201).json({
@@ -312,9 +326,40 @@ coinsRouter.get(
           businessName: sale.loader.loaderProfile?.businessName || sale.loader.name,
           phone: sale.loader.loaderProfile?.phone || '',
           area: sale.loader.loaderProfile?.area || '',
+          retailRate: sale.loader.loaderProfile?.retailRate || 0,
+          paymentQr: sale.loader.loaderProfile?.paymentQr || '',
+          paymentNote: sale.loader.loaderProfile?.paymentNote || '',
         },
       })),
     });
+  }),
+);
+
+const proofSchema = z.object({ proof: paymentProofSchema });
+
+coinsRouter.post(
+  '/coins/requests/:id/payment-proof',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(proofSchema, req.body);
+    const sale = await prisma.coinSale.findFirst({
+      where: { id: req.params.id, buyerId: req.userId!, status: 'pending' },
+      include: { buyer: true },
+    });
+    if (!sale) throw new HttpError(404, 'Pending request not found.');
+
+    const updated = await prisma.coinSale.update({
+      where: { id: sale.id },
+      data: { paymentProof: body.proof },
+    });
+    await notify({
+      userId: sale.loaderId,
+      actorId: sale.buyerId,
+      type: 'coins',
+      text: `${sale.buyer.name} uploaded a payment screenshot for ${sale.coins.toLocaleString()} coins.`,
+      link: '/money-loader',
+    });
+    res.json({ request: updated });
   }),
 );
 
@@ -698,6 +743,7 @@ const stockRequestSchema = z.object({
     .max(MAX_LOADER_STOCK_REQUEST, `You can request at most ${MAX_LOADER_STOCK_REQUEST} points at a time.`)
     .refine((value) => value % COIN_STEP === 0, `Points must be in steps of ${COIN_STEP}.`),
   note: z.string().trim().max(200).optional(),
+  paymentProof: paymentProofSchema,
 });
 
 coinsRouter.post(
@@ -709,6 +755,16 @@ coinsRouter.post(
     const profile = loader.loaderProfile!;
     const amountNpr = nprForCoins(body.coins, profile.wholesaleRate);
 
+    const pending = await prisma.loaderOrder.count({
+      where: { loaderId: loader.id, status: 'pending' },
+    });
+    if (pending > 0) {
+      throw new HttpError(
+        409,
+        'You already have a pending point request. Wait for Sathi to send it or cancel it first.',
+      );
+    }
+
     const order = await prisma.loaderOrder.create({
       data: {
         loaderId: loader.id,
@@ -716,6 +772,7 @@ coinsRouter.post(
         amountNpr,
         status: 'pending',
         note: body.note || '',
+        paymentProof: body.paymentProof,
       },
     });
 
@@ -729,7 +786,7 @@ coinsRouter.post(
           userId: admin.id,
           actorId: loader.id,
           type: 'coins',
-          text: `${profile.businessName} paid and requested ${body.coins.toLocaleString()} points (NPR ${amountNpr.toLocaleString()}).`,
+          text: `${profile.businessName} uploaded a payment screenshot and requested ${body.coins.toLocaleString()} points (NPR ${amountNpr.toLocaleString()}).`,
           link: '/admin',
         }),
       ),
@@ -878,6 +935,9 @@ coinsRouter.post(
     });
     if (!sale) throw new HttpError(404, 'Request not found.');
     if (sale.status !== 'pending') throw new HttpError(409, 'This request is not pending.');
+    if (!sale.paymentProof) {
+      throw new HttpError(409, 'The buyer has not uploaded a payment screenshot yet.');
+    }
 
     const profile = loader.loaderProfile!;
     await prisma.$transaction(async (tx) => {

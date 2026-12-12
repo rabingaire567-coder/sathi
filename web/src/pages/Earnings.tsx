@@ -12,6 +12,7 @@ import {
   Coins,
   Copy,
   Gift,
+  ImagePlus,
   Landmark,
   Plus,
   ReceiptText,
@@ -37,7 +38,9 @@ import {
   Tabs,
 } from '../components/ui';
 import { MoneyLoaderSheet } from '../components/MoneyLoaderSheet';
+import { ZoomImage } from '../components/ZoomImage';
 import {
+  useAttachCoinProof,
   useCancelCoinRequest,
   useCoinHistory,
   useCoinRequests,
@@ -45,6 +48,7 @@ import {
   useCoinTransfers,
   useRateCoinSale,
   useTransferCoins,
+  useUpload,
   useWallet,
   useWithdraw,
   useWithdrawalList,
@@ -72,6 +76,8 @@ export default function Earnings() {
   const requests = useCoinRequests();
   const rate = useRateCoinSale();
   const cancelRequest = useCancelCoinRequest();
+  const attachProof = useAttachCoinProof();
+  const upload = useUpload();
   const withdraw = useWithdraw();
   const transfers = useCoinTransfers();
   const transferCoins = useTransferCoins();
@@ -88,6 +94,7 @@ export default function Earnings() {
   const [transferAmount, setTransferAmount] = useState('');
   const [transferNote, setTransferNote] = useState('');
   const [transferKey, setTransferKey] = useState(() => crypto.randomUUID());
+  const [proofFor, setProofFor] = useState('');
 
   const data = wallet.data;
 
@@ -174,6 +181,24 @@ export default function Earnings() {
       toast.success('Coin request cancelled.');
     } catch (error) {
       toast.error((error as Error).message);
+    }
+  };
+
+  const uploadCoinProof = async (id: string, file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose a screenshot image (JPG, PNG or WEBP).');
+      return;
+    }
+    setProofFor(id);
+    try {
+      const saved = await upload.mutateAsync(file);
+      await attachProof.mutateAsync({ id, proof: saved.url });
+      toast.success('Screenshot sent. The loader will check it and send your coins.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setProofFor('');
     }
   };
 
@@ -567,17 +592,94 @@ export default function Earnings() {
                     <span className={statusClass(sale.status)}>{sale.status}</span>
                   </div>
                   {sale.status === 'pending' && (
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <p className="text-[0.62rem] text-[var(--ink-muted)]">
-                        {sale.loader?.phone
-                          ? `Call ${sale.loader.phone} · pay with the loader's QR`
-                          : "Pay with the loader's QR, then wait for coins"}
-                      </p>
+                    <div className="mt-2 rounded-xl bg-white/40 p-2.5">
+                      <div className="flex items-start gap-2">
+                        {sale.loader?.paymentQr && (
+                          <ZoomImage
+                            src={sale.loader.paymentQr}
+                            alt={`Payment QR for ${sale.loader?.businessName || 'the loader'}`}
+                            title={`Pay ${formatNpr(sale.amountNpr)} to ${
+                              sale.loader?.businessName || 'the loader'
+                            }`}
+                            className="h-20 w-20 flex-none rounded-lg"
+                            hint={false}
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[0.64rem] font-bold">
+                            Pay {formatNpr(sale.amountNpr)} to {sale.loader?.businessName || 'the loader'}
+                          </p>
+                          <p className="mt-0.5 text-[0.6rem] leading-snug text-[var(--ink-muted)]">
+                            {sale.loader?.paymentQr
+                              ? 'Tap the QR to zoom, pay outside the app, then upload your screenshot.'
+                              : 'The loader has not added a QR yet. Pay them directly, then upload your screenshot.'}
+                          </p>
+                          {sale.loader?.paymentNote && (
+                            <p className="mt-0.5 text-[0.6rem] text-[var(--ink-muted)]">{sale.loader.paymentNote}</p>
+                          )}
+                          {sale.loader?.phone && (
+                            <a
+                              href={`tel:${sale.loader.phone}`}
+                              className="mt-0.5 inline-block text-[0.6rem] font-bold text-[#0f6b46] underline"
+                            >
+                              Call {sale.loader.phone}
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      {sale.paymentProof ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          <ZoomImage
+                            src={sale.paymentProof}
+                            alt="Your payment screenshot"
+                            title="Your payment screenshot"
+                            className="h-14 w-14 flex-none rounded-lg"
+                            imgClassName="h-full w-full object-cover"
+                            hint={false}
+                          />
+                          <p className="flex items-center gap-1 text-[0.62rem] font-bold text-[#0f6b46]">
+                            <CheckCircle2 size={12} /> Screenshot sent. Waiting for the loader.
+                          </p>
+                          <label className="ml-auto cursor-pointer text-[0.6rem] font-bold text-[var(--ink-muted)] underline">
+                            Replace
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(event) => {
+                                void uploadCoinProof(sale.id, event.target.files?.[0]);
+                                event.target.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
+                      ) : (
+                        <label
+                          className={cn(
+                            'btn btn-primary mt-2 flex w-full cursor-pointer items-center justify-center gap-1.5 py-2 text-[0.7rem]',
+                            proofFor === sale.id && 'pointer-events-none opacity-60',
+                          )}
+                        >
+                          <ImagePlus size={13} />
+                          {proofFor === sale.id ? 'Uploading…' : 'Upload payment screenshot'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(event) => {
+                              void uploadCoinProof(sale.id, event.target.files?.[0]);
+                              event.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+
                       <button
                         onClick={() => cancelCoinRequest(sale.id)}
-                        className="text-[0.64rem] font-bold text-[#8f2020] underline"
+                        className="mt-1.5 block w-full text-center text-[0.62rem] font-bold text-[#8f2020] underline"
                       >
-                        Cancel
+                        Cancel request
                       </button>
                     </div>
                   )}

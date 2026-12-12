@@ -596,13 +596,14 @@ model LoaderProfile {
 
 /// A money loader buying coin stock from the platform owner.
 model LoaderOrder {
-  id          String   @id @default(cuid())
-  loaderId    String
-  coins       Int
-  amountNpr   Float
-  status      String   @default("pending")
-  note        String   @default("")
-  createdById String?
+  id           String   @id @default(cuid())
+  loaderId     String
+  coins        Int
+  amountNpr    Float
+  status       String   @default("pending")
+  note         String   @default("")
+  paymentProof String   @default("")
+  createdById  String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   loader      User     @relation("loaderOrders", fields: [loaderId], references: [id], onDelete: Cascade)
@@ -617,11 +618,12 @@ model CoinSale {
   buyerId   String
   coins     Int
   amountNpr Float
-  status     String    @default("pending")
-  note       String    @default("")
-  rating     Int?
-  ratingNote String    @default("")
-  ratedAt    DateTime?
+  status       String    @default("pending")
+  note         String    @default("")
+  paymentProof String    @default("")
+  rating       Int?
+  ratingNote   String    @default("")
+  ratedAt      DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   loader     User      @relation("coinSaleLoader", fields: [loaderId], references: [id], onDelete: Cascade)

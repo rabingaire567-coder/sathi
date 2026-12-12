@@ -700,6 +700,9 @@ adminRouter.patch(
     if (!order) throw new HttpError(404, 'Order not found.');
 
     if (body.status === 'delivered' && order.status !== 'delivered') {
+      if (!order.paymentProof) {
+        throw new HttpError(409, 'The loader has not uploaded a payment screenshot yet.');
+      }
       const delivered = await prisma.$transaction(async (tx) => {
         const claimed = await tx.loaderOrder.updateMany({
           where: { id: order.id, status: { not: 'delivered' } },

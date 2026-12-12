@@ -392,6 +392,7 @@ export interface CoinSale {
   amountNpr: number;
   status: 'pending' | 'completed' | 'cancelled' | string;
   note: string;
+  paymentProof?: string;
   rating?: number | null;
   ratingNote?: string;
   ratedAt?: string | null;
@@ -405,6 +406,9 @@ export interface CoinSale {
     businessName: string;
     phone?: string;
     area?: string;
+    retailRate?: number;
+    paymentQr?: string;
+    paymentNote?: string;
   };
 }
 
@@ -415,6 +419,7 @@ export interface LoaderOrder {
   amountNpr: number;
   status: string;
   note: string;
+  paymentProof?: string;
   createdAt: string;
   loader?: UserSummary;
 }
