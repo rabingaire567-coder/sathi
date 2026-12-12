@@ -510,7 +510,7 @@ function AdminConsole() {
 
               <div className="mt-2 grid grid-cols-4 gap-1.5 text-center">
                 {[
-                  { label: 'Stock', value: (loader.profile?.stockCoins || 0).toLocaleString() },
+                  { label: 'Points', value: (loader.profile?.stockCoins || 0).toLocaleString() },
                   { label: 'Sold', value: (loader.profile?.soldCoins || 0).toLocaleString() },
                   { label: 'Wholesale', value: formatNpr(loader.profile?.wholesaleRate || 0) },
                   { label: 'Retail', value: formatNpr(loader.profile?.retailRate || 0) },
@@ -552,7 +552,7 @@ function AdminConsole() {
                   disabled={loader.status !== 'approved'}
                   onClick={() => giveStock(loader.id, loader.profile?.businessName || loader.name)}
                 >
-                  <Package size={12} /> Give stock
+                  <Package size={12} /> Give points
                 </Button>
                 <Button
                   size="sm"

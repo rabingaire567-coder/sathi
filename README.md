@@ -44,7 +44,7 @@ The repository contains:
   payout is rejected.
 - Send coins to any member instantly with no fees; both sides see the transfer in their
   ledger and get a notification.
-- Coins are bought with cash from approved money loaders; there is no payment gateway.
+- Coins are bought from approved money loaders by scanning a payment QR outside the app; there is no payment gateway.
 - Agency system: browse/create agencies, join requests, approve or reject members,
   promote managers, remove/leave/disband, weekly tasks, pooled points, claim threshold
   and an idempotent shared wallet with claim history.
@@ -59,15 +59,18 @@ The repository contains:
   tab searches members, adjusts coins or NPR with a reason, manages the gift catalogue and
   shows an immutable audit trail of every money-moving admin action.
 
-**Money loaders (replaces the payment gateway)**
-- An approved money loader buys coin stock from the platform owner at a wholesale rate
-  (default NPR 100 per 100 coins).
-- The loader sells coins to any Sathi user for cash at their own retail rate
-  (default NPR 120 per 100 coins). The margin is the loader's earning.
-- Buyers can either request coins in the app or walk into the loader's shop; the loader
-  credits the buyer's balance from stock.
-- Every stock purchase, coin sale and cash settlement is recorded, so the owner can see
-  exactly how many coins each loader holds and how much money is owed in each direction.
+**Money loaders (QR-based, replaces the payment gateway)**
+- The admin uploads Sathi's payment QR in the admin console. An approved loader scans it,
+  pays outside the app and requests points — at most **5,000 points per request**, in steps
+  of 100 — at the wholesale rate (default NPR 100 per 100 points).
+- Loader points are private and separate from personal coins. **1 point = 1 coin** credited
+  to a buyer. A loader who wants personal coins buys them from another loader.
+- Each loader uploads their own payment QR and note. Members see the loader's rating and
+  sales count only — never how many points the loader holds — pick an amount, scan, pay
+  outside the app and send the request with the amount already filled in.
+- The loader checks the payment and taps **Send**; the buyer's coins are credited instantly,
+  and the buyer can rate the loader from 1 to 5 stars.
+- Every point request, coin sale and cash settlement is recorded for reconciliation.
 - No card details, wallets, passwords or API keys are involved.
 
 ---
@@ -116,7 +119,7 @@ Live, always-on public instance (free Render web service + free Postgres):
 | --- | --- |
 | Web app | <https://sathi-r34l.onrender.com> |
 | Android APK | <https://sathi-r34l.onrender.com/download/sathi.apk> |
-| Version | 1.1.6 (versionCode 11) |
+| Version | 1.1.7 (versionCode 12) |
 | Setup guide | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) |
 
 The APK is signed, bundled with its own web assets and talks to the public API, so it
@@ -132,54 +135,56 @@ without any Google setup. The old LAN/tunnel build is still described in
 
 ## Money loaders
 
-Coins are the in-app currency. Cash changes hands with a loader outside the app; the
-loader credits coins from their own stock.
+Coins are the in-app currency. Payments happen outside the app: the admin and each loader
+display a payment QR, and the person paying sends a request with the amount filled in.
 
 | Step | Who | Action |
 | --- | --- | --- |
 | 1 | User | Applies to become a money loader |
 | 2 | Admin | Approves the loader, sets wholesale and retail rates |
-| 3 | Loader | Buys coin stock from the owner (recorded as a loader order) |
-| 4 | Buyer | Pays the loader in cash and asks for coins |
-| 5 | Loader | Confirms the sale and the buyer's balance is credited |
-| 6 | Admin | Records cash settlements in either direction |
+| 3 | Admin | Uploads Sathi's payment QR and note in the admin console |
+| 4 | Loader | Scans the QR, pays, then requests up to 5,000 points (steps of 100) |
+| 5 | Admin | Verifies the payment and sends the points to the loader |
+| 6 | Loader | Uploads their own payment QR and note for buyers |
+| 7 | Buyer | Picks a loader and amount, scans, pays, then sends the request |
+| 8 | Loader | Verifies the payment and taps **Send**; the buyer receives coins |
+| 9 | Buyer | Rates the loader 1–5 stars; rating and sales count are public |
+| 10 | Admin | Records cash settlements in either direction |
 
-Default rates: **NPR 100 per 100 coins wholesale**, **NPR 120 per 100 coins retail**.
-The loader keeps the difference.
-
-The demo seed makes Rabin an approved loader with 5,000 coins of stock.
+Default rates: **NPR 100 per 100 points wholesale**, **NPR 120 per 100 coins retail**.
+The loader keeps the difference. Points and personal coins are separate balances, and a
+loader must buy personal coins from another loader. No loader's point balance is public.
 
 ```powershell
 # Run the full end-to-end loader test
 powershell -ExecutionPolicy Bypass -File scripts/test-money-loader.ps1
 ```
 
-It covers config, application, admin approval, stock, selling, buyer requests, history,
-the oversell guard, admin revenue and removal of the old gateway endpoint.
+The loader suite covers config, application, admin approval, points, selling, buyer
+requests, history and the oversell guard. The QR flow was also tested end to end: admin
+payment QR, a 5,000-point request, points delivered, a buyer purchase, one-tap Send and a
+buyer rating, with loader point balances hidden from the public directory.
 
 ---
 
 ## Android
 
 The Capacitor project lives in `web/android`. App ID `np.com.sathi.app`, name **Sathi**,
-version `1.0.3` (versionCode `4`). Google Sign-In is wired for both the native app and
+version `1.1.7` (versionCode `12`). Google Sign-In is wired for both the native app and
 the web build — see **[docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md)**.
 
 Pre-built artifacts are in `release/`:
 
 | File | Use |
 | --- | --- |
-| `sathi-1.0.3-online.apk` | **Works on any network** — points at the public tunnel API |
-| `sathi-1.0.3-online.aab` | Same build as an app bundle |
-| `sathi-1.0.3-online-debug.apk` | Debug-signed copy for test installs |
+| `sathi-1.1.7-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
+| `sathi-1.1.7-online.aab` | Same build as an app bundle |
+| `sathi-1.1.7-online-debug.apk` | Debug-signed copy for test installs |
 
-The `online` build talks to a public HTTPS tunnel (localtunnel) with the fixed
-subdomain `sathidemo`: `https://sathidemo.loca.lt/api`. It works on mobile data and on
-other people's phones **while this PC runs the backend and the tunnel**. It is not on
-Cloudflare because some Nepali mobile networks cannot reach `*.trycloudflare.com`.
-Because the subdomain is fixed, the APK keeps working after the tunnel reconnects; the
-**Sathi Demo Keep Alive** scheduled task restarts the API or tunnel every 5 minutes if
-needed. See **[docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md)**.
+The APK is also served at <https://sathi-r34l.onrender.com/download/sathi.apk> and attached
+to GitHub release `v1.1.7`. It works on mobile data anywhere; the PC does not need to be
+on. The web assets are bundled, so web changes need a new APK for installed native users.
+The older LAN/tunnel instructions remain in [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
 
 See **[docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md)** for the full build, signing,
 deep-link, LAN and firewall instructions.
@@ -274,7 +279,7 @@ Web build-time variables:
 
 - Replace `JWT_SECRET`, the demo passwords and the signing keystore password.
 - Serve everything over HTTPS; disable cleartext traffic for release builds.
-- Approve money loaders manually and review their stock and settlements regularly.
+- Approve money loaders manually and review their points and settlements regularly.
 - Move SQLite to PostgreSQL for multi-instance deployments (change the Prisma
   provider/datasource and regenerate).
 - Put the admin console behind stronger authentication (2FA / SSO).

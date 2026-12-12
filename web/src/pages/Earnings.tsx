@@ -569,7 +569,9 @@ export default function Earnings() {
                   {sale.status === 'pending' && (
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <p className="text-[0.62rem] text-[var(--ink-muted)]">
-                        {sale.loader?.phone ? `Call ${sale.loader.phone} · pay in cash` : 'Pay the loader in cash'}
+                        {sale.loader?.phone
+                          ? `Call ${sale.loader.phone} · pay with the loader's QR`
+                          : "Pay with the loader's QR, then wait for coins"}
                       </p>
                       <button
                         onClick={() => cancelCoinRequest(sale.id)}
@@ -623,7 +625,7 @@ export default function Earnings() {
                         <button
                           key={star}
                           type="button"
-                          disabled={Boolean(sale.rating) || rate.isPending}
+                          disabled={sale.status !== 'completed' || Boolean(sale.rating) || rate.isPending}
                           onClick={() =>
                             rate.mutate(
                               { id: sale.id, rating: star },
@@ -648,7 +650,11 @@ export default function Earnings() {
                       ))}
                     </div>
                     <span className="text-[0.6rem] text-[var(--ink-muted)]">
-                      {sale.rating ? `You rated ${sale.rating}/5` : 'Rate this loader'}
+                      {sale.rating
+                        ? `You rated ${sale.rating}/5`
+                        : sale.status === 'completed'
+                          ? 'Rate this loader'
+                          : 'Rating opens after coins arrive'}
                     </span>
                   </div>
                 </div>

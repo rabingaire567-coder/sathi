@@ -160,5 +160,5 @@ Then rebuild and upload the new `.aab`.
 | `SDK location not found` | Set `ANDROID_HOME` / `ANDROID_SDK_ROOT` |
 | App opens but shows “Cannot reach the Sathi server” | Phone not on the same Wi-Fi, wrong IP, server stopped, or firewall blocking port 4000 |
 | Images do not load | Server must be reachable at the baked API origin; media is served from `/media` on the same host |
-| Coins do not appear after a loader sale | Loader needs stock from the admin, and the sale must be completed, not left pending |
+| Coins do not appear after a loader sale | Loader needs points from the admin, and the request must be completed with Send, not left pending |
 | Play Console rejects the AAB | versionCode not increased, or the AAB is unsigned (check `keystore.properties`) |
