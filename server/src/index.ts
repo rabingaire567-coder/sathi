@@ -96,12 +96,58 @@ app.use(
       return;
     }
     if (!media.data) return next();
+    const data = Buffer.from(media.data);
+    const total = data.length;
+    let start = 0;
+    let end = total - 1;
+    let status = 200;
+
+    // Small videos uploaded through the single-request endpoint (25 MB cap)
+    // have no chunks. Serve them with the same Range support as chunked files
+    // so older uploads also seek correctly.
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+      if (!match || (match[1] === '' && match[2] === '')) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`);
+        return res.end();
+      }
+      if (match[1] === '') {
+        const suffix = Number(match[2]);
+        if (!Number.isFinite(suffix) || suffix <= 0) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`);
+          return res.end();
+        }
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = Number(match[1]);
+        end = match[2] ? Number(match[2]) : total - 1;
+      }
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        end < start ||
+        start >= total
+      ) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`);
+        return res.end();
+      }
+      end = Math.min(end, total - 1);
+      status = 206;
+    }
+
+    res.status(status);
     res.setHeader('Content-Type', media.mime);
-    res.setHeader('Content-Length', String(media.size));
+    res.setHeader('Content-Length', String(end - start + 1));
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('Access-Control-Allow-Origin', '*');
-    return res.send(media.data);
+    if (status === 206) {
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+    }
+    return res.send(data.subarray(start, end + 1));
   }),
 );
 

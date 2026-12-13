@@ -55,12 +55,30 @@ function Clear-Path($path) {
 }
 
 $built = $false
+
+# OneDrive can turn project files into cloud-only placeholders. Gradle cannot
+# hash those ("not a regular file"), so hydrate every placeholder before it
+# scans the Android project. Reading and rewriting the bytes forces a download.
+function Repair-OneDrivePlaceholders($rootPath) {
+  $files = Get-ChildItem -Recurse -File $rootPath -ErrorAction SilentlyContinue |
+    Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }
+  foreach ($file in $files) {
+    try {
+      $bytes = [IO.File]::ReadAllBytes($file.FullName)
+      [IO.File]::WriteAllBytes($file.FullName, $bytes)
+    } catch {
+      Write-Warning "Could not hydrate $($file.FullName): $($_.Exception.Message)"
+    }
+  }
+}
+
 for ($attempt = 1; $attempt -le 5 -and -not $built; $attempt++) {
   Clear-Path (Join-Path $android 'app\build\outputs\apk\debug')
   Clear-Path (Join-Path $android 'app\build\outputs\apk\release')
   Clear-Path (Join-Path $android 'app\build\outputs\bundle\release')
   Clear-Path (Join-Path $android 'app\build\intermediates\incremental\packageDebug')
   Clear-Path (Join-Path $android 'app\build\intermediates\incremental\packageRelease')
+  Repair-OneDrivePlaceholders $android
 
   Push-Location $android
   # Gradle writes progress to stderr, and $ErrorActionPreference = 'Stop' would
