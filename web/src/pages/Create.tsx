@@ -19,18 +19,19 @@ import {
   X,
 } from 'lucide-react';
 import { Avatar, Button, GlassCard, InfoBanner, PageHeader, Toggle } from '../components/ui';
-import { useCreatePost, useCreateStory, useUpload } from '../lib/queries';
+import { getUploadConfig } from '../lib/api';
+import { useCreatePost, useCreateStory, useUploadWithProgress } from '../lib/queries';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
-import { cn, mediaUrl } from '../lib/utils';
+import { cn, formatBytes, formatDuration, getVideoDuration, isVideoUrl, mediaUrl } from '../lib/utils';
 
 type CreateType = 'post' | 'reel' | 'video' | 'story' | 'live';
 
 const typeMeta: Record<CreateType, { label: string; icon: typeof FileText; hint: string }> = {
-  post: { label: 'Post', icon: FileText, hint: 'Share a photo, thought or update.' },
-  reel: { label: 'Reel', icon: Clapperboard, hint: 'Short vertical video up to 90 seconds.' },
-  video: { label: 'Video', icon: Video, hint: 'Long-form video for your channel.' },
-  story: { label: 'Story', icon: Sparkles, hint: 'A moment that disappears in 24 hours.' },
+  post: { label: 'Post', icon: FileText, hint: 'Share a photo, video, thought or update.' },
+  reel: { label: 'Reel', icon: Clapperboard, hint: 'Short vertical video up to 1 minute.' },
+  video: { label: 'Video', icon: Video, hint: 'Long-form video up to 10 minutes.' },
+  story: { label: 'Story', icon: Sparkles, hint: 'A photo or video that disappears in 24 hours.' },
   live: { label: 'Live', icon: Radio, hint: 'Go live with your community.' },
 };
 
@@ -47,13 +48,14 @@ export default function Create() {
   const type = (params.get('type') || 'post') as CreateType;
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
-  const upload = useUpload();
+  const upload = useUploadWithProgress();
   const createPost = useCreatePost();
   const createStory = useCreateStory();
   const fileRef = useRef<HTMLInputElement>(null);
   const [content, setContent] = useState('');
   const [media, setMedia] = useState<string>('');
   const [mediaKind, setMediaKind] = useState<'image' | 'video' | ''>('');
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [boost, setBoost] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -85,17 +87,56 @@ export default function Create() {
 
   const handleFile = async (file?: File | null) => {
     if (!file) return;
-    if (file.size > 80 * 1024 * 1024) {
-      toast.error('File is too large. Maximum size is 80MB.');
+
+    const isVideo =
+      file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
+
+    let config: Awaited<ReturnType<typeof getUploadConfig>> | null = null;
+    try {
+      config = await getUploadConfig();
+    } catch {
+      // Older server: keep working, the upload request will report the cap.
+    }
+
+    const maxBytes = config?.maxUploadBytes ?? 512 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      toast.error(`File is too large. Maximum size is ${formatBytes(maxBytes)}.`);
       return;
     }
+
+    if (isVideo) {
+      const maxSeconds =
+        type === 'reel'
+          ? (config?.reelMaxSeconds ?? 60)
+          : type === 'story'
+            ? (config?.storyMaxSeconds ?? 60)
+            : (config?.videoMaxSeconds ?? 600);
+      try {
+        const duration = await getVideoDuration(file);
+        if (duration > maxSeconds + 0.5) {
+          toast.error(
+            type === 'video' || type === 'post'
+              ? `Videos can be up to ${Math.round(maxSeconds / 60)} minutes. This one is ${formatDuration(duration)}.`
+              : `${type === 'reel' ? 'Reels' : 'Story videos'} can be up to ${formatDuration(maxSeconds)}. This one is ${formatDuration(duration)}.`,
+          );
+          return;
+        }
+      } catch (error) {
+        toast.error((error as Error).message);
+        return;
+      }
+    }
+
+    setUploadPercent(0);
     try {
-      const result = await upload.mutateAsync(file);
+      const result = await upload.mutateAsync({ file, onProgress: setUploadPercent });
       setMedia(result.url);
       setMediaKind(result.kind === 'video' ? 'video' : 'image');
       toast.success('Media uploaded.');
     } catch (error) {
       toast.error((error as Error).message);
+    } finally {
+      setUploadPercent(null);
     }
   };
 
@@ -119,12 +160,19 @@ export default function Create() {
     if (type === 'live') return;
     if (type === 'story') {
       if (!content.trim() && !media) {
-        toast.error('Add a photo or some text to your story.');
+        toast.error('Add a photo, video, or some text to your story.');
         return;
       }
       setBusy(true);
       try {
-        await createStory.mutateAsync({ text: content.trim() || undefined, image: media || undefined });
+        await createStory.mutateAsync({
+          text: content.trim() || undefined,
+          ...(media
+            ? mediaKind === 'video'
+              ? { video: media }
+              : { image: media }
+            : {}),
+        });
         toast.success('Story published. It will be live for 24 hours.');
         navigate('/');
       } catch (error) {
@@ -239,15 +287,32 @@ export default function Create() {
           <input
             ref={fileRef}
             type="file"
-            accept={type === 'post' || type === 'story' ? 'image/*,video/mp4,video/webm' : 'video/mp4,video/webm,image/*'}
+            accept="image/*,video/mp4,video/webm,video/quicktime"
             className="hidden"
-            onChange={(event) => handleFile(event.target.files?.[0])}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              handleFile(file);
+            }}
           />
 
           {upload.isPending && (
-            <div className="mt-3 flex items-center gap-2 rounded-2xl border border-white/40 bg-white/30 px-3 py-3 text-[0.76rem] font-semibold text-[var(--ink-soft)]">
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#2f8b5e] border-t-transparent" />
-              Uploading your media…
+            <div className="mt-3 rounded-2xl border border-white/40 bg-white/30 px-3 py-3 text-[0.76rem] font-semibold text-[var(--ink-soft)]">
+              <div className="flex items-center gap-2">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#2f8b5e] border-t-transparent" />
+                Uploading your media… {uploadPercent ?? 0}%
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#0b2318]/10">
+                <div
+                  className="h-full rounded-full bg-[#2f8b5e] transition-[width]"
+                  style={{ width: `${uploadPercent ?? 0}%` }}
+                />
+              </div>
+              {(uploadPercent ?? 0) > 0 && (
+                <p className="mt-1.5 text-[0.64rem] font-medium text-[var(--ink-muted)]">
+                  Large videos upload in 4 MB pieces, so a dropped connection only retries one piece.
+                </p>
+              )}
             </div>
           )}
 
@@ -327,6 +392,33 @@ export default function Create() {
         </InfoBanner>
       )}
 
+      {type === 'reel' && (
+        <InfoBanner className="mt-3" tone="info">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <Clapperboard size={14} /> Reels can be up to 1 minute. Large files upload in pieces, so you
+            are not limited to a small MB size.
+          </span>
+        </InfoBanner>
+      )}
+
+      {type === 'video' && (
+        <InfoBanner className="mt-3" tone="info">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <Video size={14} /> Videos can be up to 10 minutes. Uploads resume piece by piece if your
+            connection drops.
+          </span>
+        </InfoBanner>
+      )}
+
+      {type === 'story' && (
+        <InfoBanner className="mt-3" tone="info">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <Sparkles size={14} /> Stories can be a photo or a video up to 1 minute and disappear after 24
+            hours.
+          </span>
+        </InfoBanner>
+      )}
+
       {type !== 'live' && drafts.length > 0 && (
         <div className="mt-5">
           <div className="mb-2 flex items-center justify-between">
@@ -342,7 +434,21 @@ export default function Create() {
             {drafts.map((draft) => (
               <GlassCard key={draft.id} className="flex items-center gap-3 p-3">
                 {draft.image ? (
-                  <img src={mediaUrl(draft.image)} alt="" className="h-12 w-12 flex-none rounded-xl object-cover" />
+                  isVideoUrl(draft.image) ? (
+                    <video
+                      src={mediaUrl(draft.image)}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="h-12 w-12 flex-none rounded-xl object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={mediaUrl(draft.image)}
+                      alt=""
+                      className="h-12 w-12 flex-none rounded-xl object-cover"
+                    />
+                  )
                 ) : (
                   <span className="flex h-12 w-12 flex-none items-center justify-center rounded-xl bg-[#0b2318]/8">
                     <FileText size={18} />

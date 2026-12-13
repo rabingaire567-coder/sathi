@@ -260,6 +260,18 @@ export function useUpload() {
   });
 }
 
+export function useUploadWithProgress() {
+  return useMutation({
+    mutationFn: ({
+      file,
+      onProgress,
+    }: {
+      file: File;
+      onProgress?: (percent: number) => void;
+    }) => api.upload<{ url: string; kind: string; size: number }>(file, onProgress),
+  });
+}
+
 export function useCreatePost() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -277,7 +289,7 @@ export function useCreatePost() {
 export function useCreateStory() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { image?: string; text?: string }) =>
+    mutationFn: (body: { image?: string; video?: string; text?: string }) =>
       api.post<{ story: Story }>('/stories', body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.stories });

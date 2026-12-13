@@ -225,7 +225,7 @@ Goal: a Sathi instance reachable from any device without the development PC, and
 
 Done:
 
-- MEDIA_STORAGE=db keeps uploads in a new MediaObject table so they survive restarts on hosts with an ephemeral disk (free Render, Railway, Fly); /media/:name reads the database first and falls back to local files, and the 25 MB per-file cap applies only in this mode
+- MEDIA_STORAGE=db keeps uploads in a new MediaObject table so they survive restarts on hosts with an ephemeral disk (free Render, Railway, Fly); /media/:name reads the database first and falls back to local files. Large videos are stored as 4 MB MediaChunk rows and streamed with HTTP range support, so a 10 minute upload never has to fit in one request or in the server's memory (512 MB per-file cap in this mode).
 - PUBLIC_URL, APP_URL and CORS fall back to Render's RENDER_EXTERNAL_URL, so a hosted instance needs no URL editing
 - 
 pm run build:prod generates the Postgres Prisma client and builds the API and web app; 

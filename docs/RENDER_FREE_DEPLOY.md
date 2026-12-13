@@ -24,9 +24,12 @@ service plus one free database. Render reads it and creates both.
   256 MB. Before it expires, either upgrade that database ($7/month) or create a
   free [Neon](https://neon.tech) project and change `DATABASE_URL`. Everything
   else (accounts, posts, coins) lives in that database.
-- **Uploads are limited to 25 MB** while media lives in the database
-  (`MEDIA_STORAGE=db`). Local and VPS/Docker installs keep the 80 MB limit.
-- **Media is not a CDN.** Images and reels are streamed from the API. Fine for
+- **Large videos upload in 4 MB chunks** while media lives in the database
+  (`MEDIA_STORAGE=db`). Reels can be up to 1 minute, videos up to 10 minutes,
+  and a single file can be up to 512 MB (subject to free database space).
+  Files are streamed back with HTTP range support so mobile players can seek.
+  Local and VPS/Docker installs keep the simple 80 MB single-request limit.
+- **Media is not a CDN.** Images and videos are streamed from the API. Fine for
   testing; move to Cloud Storage + a VPS before a real launch.
 - Render's free filesystem is ephemeral, which is why uploads go to Postgres.
   The demo images in `server/uploads/seed` are served from the deployed code, so
@@ -110,22 +113,22 @@ The APK must point at the public URL, not a tunnel:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-online-apk.ps1 `
-  -ApiUrl https://YOUR-APP.onrender.com -Version 1.1.8
+  -ApiUrl https://YOUR-APP.onrender.com -Version 1.1.9
 ```
 
-That produces `release/sathi-1.1.8-online.apk` (versionCode 13) and copies it to
+That produces `release/sathi-1.1.9-online.apk` (versionCode 14) and copies it to
 the Desktop. Install it on a phone using mobile data and check: login, upload a
-photo, send a message, open the wallet.
+photo, upload a 1-minute reel, send a message, open the wallet.
 
 Publish it for testers with a public GitHub release:
 
 ```powershell
-gh release create v1.1.8 release/sathi-1.1.8-online.apk release/sathi-1.1.8-online.aab `
-  --title "Sathi 1.1.8" --notes "Zoomable payment QRs, payment screenshot proof and one pending request at a time. API: https://YOUR-APP.onrender.com"
+gh release create v1.1.9 release/sathi-1.1.9-online.apk release/sathi-1.1.9-online.aab `
+  --title "Sathi 1.1.9" --notes "Reels up to 1 minute, videos up to 10 minutes, chunked uploads for large files, and story videos that play. API: https://YOUR-APP.onrender.com"
 ```
 
 Then share the asset link:
-`https://github.com/rabingaire567-coder/sathi/releases/download/v1.1.8/sathi-1.1.8-online.apk`
+`https://github.com/rabingaire567-coder/sathi/releases/download/v1.1.9/sathi-1.1.9-online.apk`
 
 ## Troubleshooting
 
@@ -137,12 +140,14 @@ Then share the asset link:
 | `The database is already in sync` on every start | Normal; `prisma db push` is idempotent. |
 | Google: "origin not registered" | Step 3 not done, or you opened a different URL. |
 | Google: "Access blocked" | Consent screen is in Testing and the account is not a test user. |
-| Uploads fail above 25 MB | Expected in `MEDIA_STORAGE=db` mode. |
+| Very large uploads fail above 512 MB | Per-file cap in `MEDIA_STORAGE=db` mode. The free database also has finite space. |
+| Upload stops partway | The composer retries each 4 MB piece twice. Tap retry; the completed pieces are kept for 24 hours. |
+| Story video does not play | Install 1.1.9 or newer. Older clients stored story videos in the photo field; the API now converts them, but the viewer also needs the new build. |
 | Images in old posts are broken | Those files were uploaded to the previous host's disk. Re-upload, or move media to Cloud Storage. |
 
 ## When you outgrow the free plan
 
 The same codebase runs on a VPS with Docker Compose and Caddy
 (`docs/VPS_DEPLOY.md`). On a VPS set `MEDIA_STORAGE=local` (or configure
-`GCS_BUCKET`), use the bundled Postgres, and the app has no sleep, no 25 MB
-upload cap and no 256 MB database limit.
+`GCS_BUCKET`), use the bundled Postgres, and the app has no sleep, no upload
+cap and no free database size limit.

@@ -85,6 +85,7 @@ export interface Post {
 export interface Story {
   id: string;
   image?: string | null;
+  video?: string | null;
   text?: string | null;
   createdAt: string;
   author: UserSummary;

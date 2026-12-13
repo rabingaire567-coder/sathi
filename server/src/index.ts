@@ -13,7 +13,13 @@ import { prisma } from './prisma';
 import { attachUser } from './auth';
 import { asyncHandler, HttpError } from './utils';
 import { setIO } from './realtime';
-import { maxUploadLabel, readDbMedia, usesDbMedia } from './storage';
+import {
+  getDbMedia,
+  maxUploadLabel,
+  StorageError,
+  streamDbMedia,
+  usesDbMedia,
+} from './storage';
 import { authRouter } from './routes/auth';
 import { usersRouter } from './routes/users';
 import { postsRouter } from './routes/posts';
@@ -83,10 +89,16 @@ app.use(
     if (!usesDbMedia) return next();
     const name = decodeURIComponent(req.path.replace(/^\//, ''));
     if (!name || name.includes('/')) return next();
-    const media = await readDbMedia(name);
+    const media = await getDbMedia(name);
     if (!media) return next();
+    if (media.chunked) {
+      await streamDbMedia(req, res, media);
+      return;
+    }
+    if (!media.data) return next();
     res.setHeader('Content-Type', media.mime);
     res.setHeader('Content-Length', String(media.size));
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('Access-Control-Allow-Origin', '*');
     return res.send(media.data);
@@ -107,7 +119,7 @@ app.use(
 app.get('/api', (_req, res) => {
   res.json({
     service: 'sathi-api',
-    version: '1.4.0',
+    version: '1.5.0',
     health: '/api/health',
     auth: '/api/auth',
     feed: '/api/feed',
@@ -163,7 +175,7 @@ app.get('/api/health', async (_req, res) => {
   res.status(databaseOk ? 200 : 503).json({
     ok: databaseOk,
     service: 'sathi-api',
-    version: '1.4.0',
+    version: '1.5.0',
     payments: 'money-loader',
     database,
     databaseOk,
@@ -207,6 +219,9 @@ app.use((_req, res) => {
 
 app.use((error: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (error instanceof HttpError) {
+    return res.status(error.status).json({ error: error.message });
+  }
+  if (error instanceof StorageError) {
     return res.status(error.status).json({ error: error.message });
   }
   if (error?.type === 'entity.parse.failed') {

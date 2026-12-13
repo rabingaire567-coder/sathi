@@ -2,11 +2,24 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import multer from 'multer';
-import { Router } from 'express';
+import { raw, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma';
 import { requireAuth, type AuthRequest } from '../auth';
-import { maxUploadBytes, saveUploadBuffer, usesBufferStorage } from '../storage';
+import {
+  cancelChunkedUpload,
+  chunkedUploadChunkSize,
+  chunkedUploadMaxBytes,
+  completeChunkedUpload,
+  deleteMediaByUrl,
+  isAllowedMediaMime,
+  maxUploadBytes,
+  saveChunkedUploadPart,
+  saveUploadBuffer,
+  startChunkedUpload,
+  usesBufferStorage,
+  usesDbMedia,
+} from '../storage';
 import {
   asyncHandler,
   getLikedPostIds,
@@ -36,10 +49,24 @@ const upload = multer({
   storage,
   limits: { fileSize: maxUploadBytes },
   fileFilter: (_req, file, cb) => {
-    const ok = /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime))$/.test(file.mimetype);
-    if (!ok) return cb(new Error('Only JPG, PNG, WEBP, GIF, AVIF, MP4, WEBM or MOV files are allowed.'));
+    if (!isAllowedMediaMime(file.mimetype)) {
+      return cb(new Error('Only JPG, PNG, WEBP, GIF, AVIF, MP4, WEBM or MOV files are allowed.'));
+    }
     cb(null, true);
   },
+});
+
+/** Limits used by the composer before it starts an upload. */
+postsRouter.get('/config', (_req, res) => {
+  res.json({
+    maxUploadBytes: usesDbMedia ? chunkedUploadMaxBytes : maxUploadBytes,
+    singleUploadBytes: maxUploadBytes,
+    chunkSize: chunkedUploadChunkSize,
+    chunkedUploads: usesDbMedia,
+    reelMaxSeconds: 60,
+    videoMaxSeconds: 600,
+    storyMaxSeconds: 60,
+  });
 });
 
 postsRouter.post(
@@ -60,6 +87,67 @@ postsRouter.post(
       kind,
       size: req.file.size,
     });
+  }),
+);
+
+const chunkedUploadSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  mime: z.string().trim().min(1).max(100),
+  size: z.number().int().positive().max(chunkedUploadMaxBytes),
+});
+
+postsRouter.post(
+  '/uploads/init',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(chunkedUploadSchema, req.body);
+    const session = await startChunkedUpload({
+      ownerId: req.userId!,
+      originalName: body.name,
+      mimetype: body.mime,
+      size: body.size,
+    });
+    res.status(201).json(session);
+  }),
+);
+
+postsRouter.put(
+  '/uploads/:id/chunk/:index',
+  requireAuth,
+  raw({
+    type: 'application/octet-stream',
+    limit: chunkedUploadChunkSize + 1024 * 1024,
+  }),
+  asyncHandler(async (req: AuthRequest, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'Upload chunk is missing.');
+    const result = await saveChunkedUploadPart({
+      mediaId: req.params.id,
+      ownerId: req.userId!,
+      index: Number(req.params.index),
+      buffer: req.body,
+    });
+    res.json(result);
+  }),
+);
+
+postsRouter.post(
+  '/uploads/:id/complete',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const saved = await completeChunkedUpload({
+      mediaId: req.params.id,
+      ownerId: req.userId!,
+    });
+    res.status(201).json(saved);
+  }),
+);
+
+postsRouter.delete(
+  '/uploads/:id',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    await cancelChunkedUpload({ mediaId: req.params.id, ownerId: req.userId! });
+    res.json({ ok: true });
   }),
 );
 
@@ -185,16 +273,48 @@ postsRouter.get(
 postsRouter.get(
   '/stories',
   asyncHandler(async (_req: AuthRequest, res) => {
+    const now = new Date();
+    const expired = await prisma.story.findMany({
+      where: { expiresAt: { lte: now } },
+      select: { image: true, video: true },
+    });
+    if (expired.length) {
+      await prisma.story.deleteMany({ where: { expiresAt: { lte: now } } });
+      await Promise.all(
+        expired
+          .flatMap((story) => [story.image, story.video])
+          .map((url) => deleteMediaByUrl(url)),
+      );
+    }
+
     const stories = await prisma.story.findMany({
-      where: { expiresAt: { gt: new Date() } },
+      where: { expiresAt: { gt: now } },
       include: { author: true },
       orderBy: { createdAt: 'desc' },
       take: 40,
     });
+
+    // Clients up to 1.1.8 stored story videos in `image`, which is why those
+    // stories rendered as broken photos. Repair them on read so old rows play.
+    const normalized = await Promise.all(
+      stories.map(async (story) => {
+        if (!story.video && looksLikeVideoUrl(story.image)) {
+          const video = story.image;
+          await prisma.story.update({
+            where: { id: story.id },
+            data: { video, image: null },
+          });
+          return { ...story, image: null, video };
+        }
+        return story;
+      }),
+    );
+
     res.json({
-      stories: stories.map((story) => ({
+      stories: normalized.map((story) => ({
         id: story.id,
         image: story.image,
+        video: story.video,
         text: story.text,
         createdAt: story.createdAt,
         author: {
@@ -211,19 +331,37 @@ postsRouter.get(
 
 const storySchema = z.object({
   image: z.string().trim().max(500).optional(),
+  video: z.string().trim().max(500).optional(),
   text: z.string().trim().max(200).optional(),
 });
+
+function looksLikeVideoUrl(url?: string | null): boolean {
+  return Boolean(url && /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url));
+}
 
 postsRouter.post(
   '/stories',
   requireAuth,
   asyncHandler(async (req: AuthRequest, res) => {
     const body = validate(storySchema, req.body);
-    if (!body.image && !body.text) throw new HttpError(400, 'Add a photo or some text to your story.');
+
+    // Older 1.1.8 and earlier clients sent a story video in the `image` field,
+    // which is why it never rendered. Accept that shape and move it to video.
+    const legacyVideo = looksLikeVideoUrl(body.image) ? body.image : undefined;
+    const image = legacyVideo ? undefined : body.image;
+    const video = body.video || legacyVideo;
+    if (!image && !video && !body.text) {
+      throw new HttpError(400, 'Add a photo, video, or some text to your story.');
+    }
+    if (image && video) {
+      throw new HttpError(400, 'Choose one photo or one video for your story.');
+    }
+
     const story = await prisma.story.create({
       data: {
         authorId: req.userId!,
-        image: body.image,
+        image,
+        video,
         text: body.text,
         expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       },
@@ -418,6 +556,7 @@ postsRouter.delete(
     if (!post) throw new HttpError(404, 'Post not found.');
     if (post.authorId !== req.userId) throw new HttpError(403, 'You can only delete your own posts.');
     await prisma.post.delete({ where: { id: post.id } });
+    await deleteMediaByUrl(post.image);
     await prisma.user.update({
       where: { id: req.userId! },
       data: { postsCount: { decrement: 1 } },

@@ -23,8 +23,10 @@ The repository contains:
   and automatic account creation or linking.
 - Feed with For you / Following / Latest, infinite scroll, post composer (text, photo,
   video, poll, article), likes, comments, shares, bookmarks and hashtags.
-- Reels viewer, stories strip, Explore grid and global search (people, posts, jobs,
-  groups, products).
+- Reels viewer (up to 1 minute), long videos (up to 10 minutes), photo/video stories,
+  Explore grid and global search (people, posts, jobs, groups, products).
+- Chunked video uploads: large files go up in 4 MB pieces and stream back with HTTP
+  range support, so a 10 minute video does not need one huge request or a lot of RAM.
 - Profiles with follow, friend requests, block, privacy settings and post grids.
 - Friends, direct messages (real-time with Socket.IO), group chats, notifications.
 - Groups with join/leave, posts and member lists.
@@ -119,12 +121,23 @@ Live, always-on public instance (free Render web service + free Postgres):
 | --- | --- |
 | Web app | <https://sathi-r34l.onrender.com> |
 | Android APK | <https://sathi-r34l.onrender.com/download/sathi.apk> |
-| Version | 1.1.8 (versionCode 13) |
+| Version | 1.1.9 (versionCode 14) |
 | Setup guide | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) |
 
 The APK is signed, bundled with its own web assets and talks to the public API, so it
 works on mobile data anywhere; the PC does not need to be on. The free instance sleeps
 after 15 minutes without traffic, so the first visit can take ~1 minute to wake.
+
+### Video and story uploads
+
+- **Reels:** up to **1 minute**.
+- **Videos:** up to **10 minutes**.
+- **Stories:** photo or video, up to 1 minute, gone after 24 hours.
+- Large files upload in **4 MB pieces** (up to 512 MB per file) instead of one giant
+  request, so a dropped mobile connection only retries the current piece. Media is
+  streamed back with HTTP range support, which lets the player seek.
+- Story videos now render and autoplay in the viewer. The API also accepts the old
+  client shape where a story video was sent in the `image` field.
 
 Google sign-in on the web needs `https://sathi-r34l.onrender.com` in the OAuth client's
 authorized JavaScript origins (see `docs/GOOGLE_SIGNIN.md`); email/password login works
@@ -177,19 +190,19 @@ loader point balances hidden from the public directory.
 ## Android
 
 The Capacitor project lives in `web/android`. App ID `np.com.sathi.app`, name **Sathi**,
-version `1.1.8` (versionCode `13`). Google Sign-In is wired for both the native app and
+version `1.1.9` (versionCode `14`). Google Sign-In is wired for both the native app and
 the web build — see **[docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md)**.
 
 Pre-built artifacts are in `release/`:
 
 | File | Use |
 | --- | --- |
-| `sathi-1.1.8-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
-| `sathi-1.1.8-online.aab` | Same build as an app bundle |
-| `sathi-1.1.8-online-debug.apk` | Debug-signed copy for test installs |
+| `sathi-1.1.9-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
+| `sathi-1.1.9-online.aab` | Same build as an app bundle |
+| `sathi-1.1.9-online-debug.apk` | Debug-signed copy for test installs |
 
 The APK is also served at <https://sathi-r34l.onrender.com/download/sathi.apk> and attached
-to GitHub release `v1.1.8`. It works on mobile data anywhere; the PC does not need to be
+to GitHub release `v1.1.9`. It works on mobile data anywhere; the PC does not need to be
 on. The web assets are bundled, so web changes need a new APK for installed native users.
 The older LAN/tunnel instructions remain in [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
 

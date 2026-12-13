@@ -119,6 +119,7 @@ model Story {
   id        String   @id @default(cuid())
   authorId  String
   image     String?
+  video     String?
   text      String?
   createdAt DateTime @default(now())
   expiresAt DateTime
@@ -684,13 +685,31 @@ model Block {
 /// Media bytes stored in the database. Used on hosts with an ephemeral disk
 /// (for example a free Render web service) so uploads survive restarts.
 model MediaObject {
-  id        String   @id @default(cuid())
-  name      String   @unique
+  id        String       @id @default(cuid())
+  name      String       @unique
   mime      String
-  kind      String   @default("image")
+  kind      String       @default("image")
   size      Int
-  data      Bytes
-  createdAt DateTime @default(now())
+  data      Bytes?
+  ready     Boolean      @default(true)
+  chunked   Boolean      @default(false)
+  ownerId   String?
+  createdAt DateTime     @default(now())
+  chunks    MediaChunk[]
 
   @@index([createdAt])
+  @@index([ready, createdAt])
+}
+
+/// A 4 MB slice of a large video. Keeping chunks separate means a 10 minute
+/// upload never has to sit in the web server's memory as one giant buffer.
+model MediaChunk {
+  id      String      @id @default(cuid())
+  mediaId String
+  index   Int
+  size    Int
+  data    Bytes
+  media   MediaObject @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([mediaId, index])
 }

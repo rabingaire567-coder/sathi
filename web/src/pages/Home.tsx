@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
@@ -8,9 +8,12 @@ import {
   ChevronRight,
   ImagePlus,
   Loader2,
+  Play,
   Plus,
   Sparkles,
   TrendingUp,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { Avatar, Button, EmptyState, GlassCard, PostSkeleton, Tabs, VerifiedBadge } from '../components/ui';
@@ -142,7 +145,20 @@ export default function Home() {
               onClick={() => setStoryIndex(index)}
               className="story-card group text-left"
             >
-              {story.image ? (
+              {story.video ? (
+                <>
+                  <video
+                    src={mediaUrl(story.video)}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="h-full w-full object-cover"
+                  />
+                  <span className="absolute right-2 top-2.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur">
+                    <Play size={12} className="fill-current" />
+                  </span>
+                </>
+              ) : story.image ? (
                 <img src={mediaUrl(story.image)} alt={story.text || story.author.name} />
               ) : (
                 <div className="flex h-full w-full items-end bg-gradient-to-br from-[#79c496] to-[#276b4c] p-3">
@@ -165,7 +181,7 @@ export default function Home() {
               <p className="absolute inset-x-2 bottom-2.5 truncate text-[0.7rem] font-bold text-white">
                 {story.author.name.split(' ')[0]}
               </p>
-              {story.text && story.image && (
+              {story.text && (story.image || story.video) && (
                 <p className="absolute inset-x-2 bottom-7 line-clamp-2 text-[0.62rem] leading-snug text-white/80">
                   {story.text}
                 </p>
@@ -274,10 +290,17 @@ function StoryViewer({
   onClose: () => void;
 }) {
   const story = stories[index];
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [progress, setProgress] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const storyVideo = story?.video;
 
   useEffect(() => {
     setProgress(0);
+    setMuted(true);
+    // Videos drive their own progress bar from playback time. Photos stay up
+    // for 6 seconds each.
+    if (storyVideo) return;
     const started = Date.now();
     const timer = window.setInterval(() => {
       const value = Math.min(100, ((Date.now() - started) / 6000) * 100);
@@ -288,7 +311,7 @@ function StoryViewer({
       }
     }, 50);
     return () => window.clearInterval(timer);
-  }, [index, stories.length, onIndex, onClose]);
+  }, [index, storyVideo, stories.length, onIndex, onClose]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -299,6 +322,16 @@ function StoryViewer({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [index, stories.length, onIndex, onClose]);
+
+  // Some WebViews ignore autoplay even when the video is muted. Asking for
+  // playback explicitly (and keeping it muted for the policy) makes story
+  // videos start reliably on Android as well as desktop.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = true;
+    video.play().catch(() => undefined);
+  }, [index, storyVideo]);
 
   if (!story) return null;
 
@@ -327,6 +360,15 @@ function StoryViewer({
             </p>
             <p className="text-[0.64rem] text-white/70">{timeAgo(story.createdAt)} · Story</p>
           </div>
+          {story.video && (
+            <button
+              onClick={() => setMuted((value) => !value)}
+              aria-label={muted ? 'Unmute story' : 'Mute story'}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur"
+            >
+              {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+          )}
           <button
             onClick={onClose}
             aria-label="Close story"
@@ -336,7 +378,29 @@ function StoryViewer({
           </button>
         </div>
 
-        {story.image ? (
+        {story.video ? (
+          <video
+            key={story.id}
+            ref={videoRef}
+            src={mediaUrl(story.video)}
+            className="h-full w-full object-cover"
+            autoPlay
+            muted={muted}
+            playsInline
+            onTimeUpdate={(event) => {
+              const video = event.currentTarget;
+              if (Number.isFinite(video.duration) && video.duration > 0) {
+                setProgress(Math.min(100, (video.currentTime / video.duration) * 100));
+              }
+            }}
+            onClick={(event) => {
+              const video = event.currentTarget;
+              if (video.paused) video.play().catch(() => undefined);
+              else video.pause();
+            }}
+            onEnded={() => (index < stories.length - 1 ? onIndex(index + 1) : onClose())}
+          />
+        ) : story.image ? (
           <img
             src={mediaUrl(story.image)}
             alt={story.text || `${story.author.name}'s story`}
@@ -349,7 +413,7 @@ function StoryViewer({
         )}
 
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-4 pb-6">
-          {story.text && story.image && (
+          {story.text && (story.image || story.video) && (
             <p className="text-[0.85rem] leading-snug text-white">{story.text}</p>
           )}
           <Link

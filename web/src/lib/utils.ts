@@ -60,6 +60,59 @@ export function isVideoUrl(path?: string | null): boolean {
   return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(path);
 }
 
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 1)} GB`;
+  return `${Math.round(mb)} MB`;
+}
+
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return minutes ? `${minutes}m ${rest}s` : `${rest}s`;
+}
+
+/**
+ * Read a video's length locally before uploading. This lets the composer
+ * enforce the 1 minute reel / 10 minute video limits without sending a huge
+ * file to the server first.
+ */
+export function getVideoDuration(file: File): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    let settled = false;
+
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      video.load();
+      callback();
+    };
+
+    const timer = window.setTimeout(() => {
+      finish(() => reject(new Error('Could not read the video length. Please try another file.')));
+    }, 20000);
+
+    video.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      finish(() => resolve(duration));
+    };
+    video.onerror = () => {
+      window.clearTimeout(timer);
+      finish(() => reject(new Error('Could not read that video. Please try another file.')));
+    };
+    video.src = url;
+  });
+}
+
 export function initials(name?: string | null): string {
   if (!name) return 'S';
   return name
