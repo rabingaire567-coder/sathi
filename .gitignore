@@ -22,6 +22,11 @@ npm-debug.log*
 
 # built APK/AAB files stay local (built by scripts/build-online-apk.ps1)
 release/
+Sathi-*.apk
+*.tsbuildinfo
+
+# local uploads (production stores media in Postgres)
+server/uploads/
 
 # android local config
 web/android/local.properties

@@ -19,6 +19,7 @@ import {
   Radio,
   Search,
   Settings,
+  ShieldBan,
   Sparkles,
   Store,
   UserRound,
@@ -36,6 +37,11 @@ import { useDebouncedValue } from '../lib/hooks';
 import { useToastStore } from '../store/toast';
 import { connectSocket, disconnectSocket, getSocket } from '../lib/socket';
 import { api } from '../lib/api';
+import {
+  initLocalNotifications,
+  onLocalNotificationTap,
+  showLocalNotification,
+} from '../lib/local-notifications';
 import { LiveNotificationStack, type LivePopup } from './LiveNotificationStack';
 
 type NavItem = {
@@ -163,6 +169,11 @@ export function AppShell() {
       refreshMessages();
       if (payload.senderId === useAuthStore.getState().user?.id) return;
       if (pathRef.current === `/messages/${payload.conversationId}`) return;
+      void showLocalNotification({
+        title: payload.sender?.name || 'New message',
+        body: payload.content || 'Sent you a message',
+        link: `/messages/${payload.conversationId}`,
+      });
       if (document.visibilityState !== 'visible') return;
       pushPopup({
         key: `message-${payload.id}`,
@@ -184,8 +195,13 @@ export function AppShell() {
       queryClient.invalidateQueries({ queryKey: ['me'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['admin-verifications'] });
-      if (document.visibilityState !== 'visible') return;
       const actor = payload.actor || null;
+      void showLocalNotification({
+        title: actor?.name || 'Sathi',
+        body: payload.text,
+        link: payload.link || '/notifications',
+      });
+      if (document.visibilityState !== 'visible') return;
       pushPopup({
         key: `notification-${payload.id}`,
         kind: 'notification',
@@ -221,6 +237,21 @@ export function AppShell() {
   }, [token, queryClient, pushPopup]);
 
   useEffect(() => () => disconnectSocket(), []);
+
+  useEffect(() => {
+    if (!token) return;
+    void initLocalNotifications();
+    let disposed = false;
+    let remove: (() => void) | undefined;
+    void onLocalNotificationTap((link) => navigate(link)).then((off) => {
+      if (disposed) off();
+      else remove = off;
+    });
+    return () => {
+      disposed = true;
+      remove?.();
+    };
+  }, [token, navigate]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -409,6 +440,16 @@ export function AppShell() {
         >
           <div className={cn('flex gap-6', isChat && 'h-[calc(100dvh-7rem)] lg:h-[calc(100dvh-3rem)]')}>
             <div className={cn('min-w-0 flex-1', !isChat && 'mx-auto max-w-[700px] xl:mx-0')}>
+              {user?.restricted && (
+                <div className="mb-3 flex items-start gap-2 rounded-2xl border border-[#d94c4c]/25 bg-[#d94c4c]/12 px-3.5 py-2.5 text-[0.72rem] font-semibold text-[#8f2020]">
+                  <ShieldBan size={16} className="mt-0.5 flex-none" />
+                  <span>
+                    Your account is restricted
+                    {user.restrictedReason ? `: ${user.restrictedReason}` : '.'} You can still browse
+                    Sathi, but posting, messaging and uploading are paused. Contact support to appeal.
+                  </span>
+                </div>
+              )}
               <Outlet context={{ openCreate: () => setCreateOpen(true), openSearch: () => setSearchOpen(true) }} />
             </div>
             {!isChat && !isReels && <RightRail onSearch={() => setSearchOpen(true)} />}

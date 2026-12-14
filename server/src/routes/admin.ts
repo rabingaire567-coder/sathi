@@ -994,6 +994,8 @@ adminRouter.get(
         bio: true,
         followersCount: true,
         postsCount: true,
+        restricted: true,
+        restrictedReason: true,
         createdAt: true,
       },
       orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
@@ -1055,6 +1057,130 @@ adminRouter.patch(
     });
 
     res.json({ ok: true, role: body.role });
+  }),
+);
+
+/* ── Member restrictions ──────────────────────────────────────────────── */
+
+const restrictionSchema = z
+  .object({
+    restricted: z.boolean(),
+    reason: z.string().trim().max(300).optional(),
+  })
+  .refine((value) => !value.restricted || (value.reason?.length ?? 0) >= 3, {
+    message: 'Add a short reason so the member knows why.',
+    path: ['reason'],
+  });
+
+adminRouter.patch(
+  '/members/:id/restriction',
+  requireAdmin,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(restrictionSchema, req.body);
+    if (req.params.id === req.userId) {
+      throw new HttpError(400, 'You cannot restrict your own account.');
+    }
+    const target = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, handle: true, role: true, restricted: true },
+    });
+    if (!target) throw new HttpError(404, 'Member not found.');
+    if (target.role === 'admin') throw new HttpError(400, 'Remove the admin role before restricting this account.');
+
+    const reason = body.restricted ? body.reason!.trim() : null;
+    await prisma.user.update({
+      where: { id: target.id },
+      data: {
+        restricted: body.restricted,
+        restrictedReason: reason,
+        restrictedAt: body.restricted ? new Date() : null,
+      },
+    });
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: body.restricted ? 'user.restrict' : 'user.unrestrict',
+      targetUserId: target.id,
+      entity: 'user',
+      entityId: target.id,
+      note: reason || 'Restriction lifted',
+    });
+    await notify({
+      userId: target.id,
+      actorId: req.userId,
+      type: 'restriction',
+      text: body.restricted
+        ? `restricted your account: ${reason}. You can still browse, but posting and messaging are paused.`
+        : 'lifted the restriction on your account. You can post and message again.',
+      link: '/settings',
+    });
+    res.json({ ok: true, restricted: body.restricted });
+  }),
+);
+
+/* ── Direct and broadcast notifications ───────────────────────────────── */
+
+const broadcastSchema = z.object({
+  text: z.string().trim().min(1, 'Write a message to send.').max(280),
+  link: z.string().trim().max(300).optional(),
+  audience: z.enum(['all', 'creators', 'restricted']).default('all'),
+  userIds: z.array(z.string().trim().min(1)).max(500).optional(),
+});
+
+adminRouter.post(
+  '/notifications',
+  requireAdmin,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(broadcastSchema, req.body);
+    let recipients: { id: string }[] = [];
+
+    if (body.userIds?.length) {
+      recipients = await prisma.user.findMany({
+        where: { id: { in: [...new Set(body.userIds)] } },
+        select: { id: true },
+        take: 500,
+      });
+    } else {
+      recipients = await prisma.user.findMany({
+        where:
+          body.audience === 'creators'
+            ? { OR: [{ isFreelancer: true }, { monetizationStatus: { not: 'none' } }] }
+            : body.audience === 'restricted'
+              ? { restricted: true }
+              : {},
+        select: { id: true },
+        orderBy: { createdAt: 'desc' },
+        take: 5000,
+      });
+    }
+
+    if (!recipients.length) throw new HttpError(400, 'No members match that audience.');
+    const link = body.link?.startsWith('/') || body.link?.startsWith('https://') ? body.link : undefined;
+
+    let sent = 0;
+    for (let index = 0; index < recipients.length; index += 10) {
+      const chunk = recipients.slice(index, index + 10);
+      await Promise.all(
+        chunk.map(async (recipient) => {
+          await notify({
+            userId: recipient.id,
+            actorId: req.userId,
+            type: 'admin',
+            text: body.text,
+            link,
+          });
+          sent += 1;
+        }),
+      );
+    }
+
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: 'notifications.send',
+      entity: 'notification',
+      note: body.text.slice(0, 120),
+      meta: { audience: body.userIds?.length ? 'selected' : body.audience, sent },
+    });
+    res.json({ ok: true, sent });
   }),
 );
 

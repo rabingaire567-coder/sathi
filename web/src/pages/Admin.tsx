@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   BadgeCheck,
   Banknote,
+  Bell,
   Building2,
   Check,
   Clock,
@@ -15,6 +16,7 @@ import {
   QrCode,
   Search,
   Send,
+  ShieldBan,
   ShieldCheck,
   Sparkles,
   Store,
@@ -63,6 +65,7 @@ type AdminTab =
   | 'loaders'
   | 'moderation'
   | 'verification'
+  | 'notify'
   | 'ledger';
 
 export default function Admin() {
@@ -274,6 +277,7 @@ function AdminConsole() {
           { key: 'loaders', label: 'Loaders', badge: pendingLoaders.length },
           { key: 'moderation', label: 'Moderation', badge: moderationCount },
           { key: 'verification', label: 'Verification', badge: pendingVerifications },
+          { key: 'notify', label: 'Notify' },
           { key: 'ledger', label: 'Ledger' },
         ]}
       />
@@ -683,6 +687,8 @@ function AdminConsole() {
 
       {tab === 'verification' && <VerificationPanel />}
 
+      {tab === 'notify' && <NotifyPanel />}
+
       {tab === 'ledger' && <LedgerPanel />}
 
       <p className="mt-4 flex items-center justify-center gap-1.5 text-[0.64rem] text-white/60">
@@ -1012,6 +1018,55 @@ function MembersAndRoles({ canManage }: { canManage: boolean }) {
     );
   });
 
+  const notifyMember = async (member: AdminMember) => {
+    const text = window.prompt(
+      `Send a notification to @${member.handle}:`,
+      `Hi ${member.name.split(' ')[0]}, `,
+    );
+    if (!text?.trim()) return;
+    try {
+      await action.mutateAsync({
+        path: '/admin/notifications',
+        method: 'post',
+        body: { text: text.trim(), userIds: [member.id], link: '/notifications' },
+      });
+      toast.success(`Notification sent to @${member.handle}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const toggleRestriction = async (member: AdminMember) => {
+    if (member.restricted) {
+      if (!window.confirm(`Lift the restriction on @${member.handle}?`)) return;
+      try {
+        await action.mutateAsync({
+          path: `/admin/members/${member.id}/restriction`,
+          body: { restricted: false },
+        });
+        toast.success(`@${member.handle} can post and message again.`);
+      } catch (error) {
+        toast.error((error as Error).message);
+      }
+      return;
+    }
+
+    const reason = window.prompt(
+      `Why is @${member.handle} being restricted? This reason is shown to them.`,
+      'Inappropriate activity',
+    );
+    if (!reason?.trim()) return;
+    try {
+      await action.mutateAsync({
+        path: `/admin/members/${member.id}/restriction`,
+        body: { restricted: true, reason: reason.trim() },
+      });
+      toast.success(`@${member.handle} is now restricted.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
   const changeRole = async (member: AdminMember, role: 'user' | 'moderator' | 'admin') => {
     if (role === member.role) return;
     const description =
@@ -1105,31 +1160,69 @@ function MembersAndRoles({ canManage }: { canManage: boolean }) {
                 <Link to={`/u/${member.handle}`} className="flex items-center gap-1 truncate text-[0.78rem] font-bold hover:underline">
                   {member.name}
                   {member.verified && <BadgeCheck size={12} className="flex-none text-[#2a5fa8]" />}
+                  {member.restricted && (
+                    <span className="flex-none rounded-full bg-[#d94c4c]/15 px-1.5 py-0.5 text-[0.5rem] font-extrabold uppercase tracking-wide text-[#8f2020]">
+                      Restricted
+                    </span>
+                  )}
                 </Link>
                 <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
                   @{member.handle}
                   {member.createdAt ? ` · joined ${formatDate(member.createdAt)}` : ''}
+                  {member.restricted && member.restrictedReason ? ` · ${member.restrictedReason}` : ''}
                 </p>
               </div>
 
-              {canManage && member.id !== me?.id ? (
-                <select
-                  value={member.role}
-                  disabled={action.isPending}
-                  onChange={(event) => changeRole(member, event.target.value as 'user' | 'moderator' | 'admin')}
-                  className="rounded-lg border border-white/60 bg-white/70 px-1.5 py-1 text-[0.66rem] font-bold text-[var(--ink)]"
-                  aria-label={`Role for ${member.name}`}
-                >
-                  <option value="user">Member</option>
-                  <option value="moderator">Moderator</option>
-                  <option value="admin">Admin</option>
-                </select>
-              ) : (
-                <span className={cn('flex-none rounded-full px-2 py-1 text-[0.58rem] font-extrabold uppercase tracking-wide', roleClass)}>
-                  {member.id === me?.id ? 'You · ' : ''}
-                  {roleLabel}
-                </span>
-              )}
+              <div className="flex flex-none items-center gap-1">
+                {canManage && member.id !== me?.id && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => notifyMember(member)}
+                      disabled={action.isPending}
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-white/55 text-[var(--ink-soft)] hover:bg-white/80"
+                      aria-label={`Send a notification to ${member.name}`}
+                      title="Send notification"
+                    >
+                      <Bell size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleRestriction(member)}
+                      disabled={action.isPending || member.role === 'admin'}
+                      className={cn(
+                        'flex h-7 w-7 items-center justify-center rounded-full',
+                        member.restricted
+                          ? 'bg-[#2f8b5e]/15 text-[#145538] hover:bg-[#2f8b5e]/25'
+                          : 'bg-[#d94c4c]/12 text-[#8f2020] hover:bg-[#d94c4c]/20',
+                      )}
+                      aria-label={member.restricted ? `Unrestrict ${member.name}` : `Restrict ${member.name}`}
+                      title={member.restricted ? 'Lift restriction' : 'Restrict account'}
+                    >
+                      <ShieldBan size={13} />
+                    </button>
+                  </>
+                )}
+
+                {canManage && member.id !== me?.id ? (
+                  <select
+                    value={member.role}
+                    disabled={action.isPending}
+                    onChange={(event) => changeRole(member, event.target.value as 'user' | 'moderator' | 'admin')}
+                    className="rounded-lg border border-white/60 bg-white/70 px-1.5 py-1 text-[0.66rem] font-bold text-[var(--ink)]"
+                    aria-label={`Role for ${member.name}`}
+                  >
+                    <option value="user">Member</option>
+                    <option value="moderator">Moderator</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                ) : (
+                  <span className={cn('flex-none rounded-full px-2 py-1 text-[0.58rem] font-extrabold uppercase tracking-wide', roleClass)}>
+                    {member.id === me?.id ? 'You · ' : ''}
+                    {roleLabel}
+                  </span>
+                )}
+              </div>
             </div>
           );
         })}
@@ -1263,6 +1356,109 @@ function VerificationPanel() {
   );
 }
 
+function NotifyPanel() {
+  const action = useAdminAction();
+  const [text, setText] = useState('');
+  const [link, setLink] = useState('');
+  const [audience, setAudience] = useState<'all' | 'creators' | 'restricted'>('all');
+  const [sent, setSent] = useState<number | null>(null);
+
+  const send = async () => {
+    if (!text.trim()) return;
+    try {
+      const result = await action.mutateAsync({
+        path: '/admin/notifications',
+        method: 'post',
+        body: {
+          text: text.trim(),
+          link: link.trim() || undefined,
+          audience,
+        },
+      });
+      const count = Number((result as { sent?: number }).sent || 0);
+      setSent(count);
+      setText('');
+      toast.success(count ? `Notification sent to ${count} member${count === 1 ? '' : 's'}.` : 'Notification sent.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-3">
+      <GlassCard className="p-3">
+        <h2 className="section-title flex items-center gap-1.5 text-[1rem]">
+          <Bell size={15} /> Send a notification
+        </h2>
+        <p className="mt-0.5 text-[0.66rem] text-[var(--ink-muted)]">
+          The message appears in the member&apos;s Sathi notifications and as a popup while the app is
+          open. Use the bell button beside a member in Ledger to message one person.
+        </p>
+
+        <Field label="Message" hint={`${text.length}/280 characters`} className="mt-3">
+          <textarea
+            value={text}
+            onChange={(event) => setText(event.target.value.slice(0, 280))}
+            placeholder="For example: We have verified your account. Thanks for keeping Sathi safe."
+            className="field min-h-[104px] resize-y"
+            maxLength={280}
+          />
+        </Field>
+
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <Field label="Audience">
+            <select
+              value={audience}
+              onChange={(event) =>
+                setAudience(event.target.value as 'all' | 'creators' | 'restricted')
+              }
+              className="field"
+            >
+              <option value="all">All members</option>
+              <option value="creators">Creators &amp; freelancers</option>
+              <option value="restricted">Restricted accounts</option>
+            </select>
+          </Field>
+          <Field label="Link (optional)" hint="Use an in-app path such as /jobs">
+            <input
+              value={link}
+              onChange={(event) => setLink(event.target.value)}
+              placeholder="/jobs"
+              className="field"
+              maxLength={300}
+            />
+          </Field>
+        </div>
+
+        <Button
+          className="mt-3"
+          full
+          onClick={send}
+          loading={action.isPending}
+          disabled={!text.trim()}
+        >
+          <Send size={15} /> Send notification
+        </Button>
+
+        {sent !== null && (
+          <p className="mt-2 rounded-xl bg-[#2f8b5e]/12 px-3 py-2 text-[0.7rem] font-semibold text-[#145538]">
+            Last broadcast reached {sent} member{sent === 1 ? '' : 's'}.
+          </p>
+        )}
+      </GlassCard>
+
+      <GlassCard className="p-3">
+        <h3 className="text-[0.8rem] font-bold">Restricting an account</h3>
+        <p className="mt-1 text-[0.68rem] leading-relaxed text-[var(--ink-muted)]">
+          Open Ledger, find the member, and tap the shield button. Restricted accounts can still
+          browse Sathi and read notifications, but posting, messaging, following and uploading are
+          blocked until you lift the restriction. Every action is written to the audit log.
+        </p>
+      </GlassCard>
+    </div>
+  );
+}
+
 function LedgerPanel() {
   const audit = useAdminAudit(150);
   const gifts = useAdminGifts();
@@ -1279,6 +1475,59 @@ function LedgerPanel() {
   const [giftName, setGiftName] = useState('');
   const [giftEmoji, setGiftEmoji] = useState('🎁');
   const [giftPrice, setGiftPrice] = useState('50');
+
+  const notifySelected = async () => {
+    if (!selected) return;
+    const text = window.prompt(
+      `Send a notification to @${selected.handle}:`,
+      `Hi ${selected.name.split(' ')[0]}, `,
+    );
+    if (!text?.trim()) return;
+    try {
+      await action.mutateAsync({
+        path: '/admin/notifications',
+        method: 'post',
+        body: { text: text.trim(), userIds: [selected.id], link: '/notifications' },
+      });
+      toast.success(`Notification sent to @${selected.handle}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const toggleSelectedRestriction = async () => {
+    if (!selected) return;
+    if (selected.restricted) {
+      if (!window.confirm(`Lift the restriction on @${selected.handle}?`)) return;
+      try {
+        await action.mutateAsync({
+          path: `/admin/members/${selected.id}/restriction`,
+          body: { restricted: false },
+        });
+        setSelected({ ...selected, restricted: false, restrictedReason: null });
+        toast.success(`@${selected.handle} can post and message again.`);
+      } catch (error) {
+        toast.error((error as Error).message);
+      }
+      return;
+    }
+
+    const reason = window.prompt(
+      `Why is @${selected.handle} being restricted? This reason is shown to them.`,
+      'Inappropriate activity',
+    );
+    if (!reason?.trim()) return;
+    try {
+      await action.mutateAsync({
+        path: `/admin/members/${selected.id}/restriction`,
+        body: { restricted: true, reason: reason.trim() },
+      });
+      setSelected({ ...selected, restricted: true, restrictedReason: reason.trim() });
+      toast.success(`@${selected.handle} is now restricted.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
 
   const adjustCoins = async () => {
     if (!selected) return;
@@ -1397,7 +1646,29 @@ function LedgerPanel() {
             </div>
             <p className="text-[0.64rem] text-[var(--ink-muted)]">
               Coins {selected.coins.toLocaleString()} · Wallet {formatNpr(selected.balance)}
+              {selected.restricted ? ' · Restricted account' : ''}
             </p>
+
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="soft" onClick={notifySelected} disabled={action.isPending}>
+                <Bell size={13} /> Send notification
+              </Button>
+              <Button
+                size="sm"
+                variant={selected.restricted ? 'soft' : 'cream'}
+                onClick={toggleSelectedRestriction}
+                disabled={action.isPending || selected.role === 'admin'}
+              >
+                <ShieldBan size={13} />
+                {selected.restricted ? 'Lift restriction' : 'Restrict account'}
+              </Button>
+            </div>
+            {selected.restricted && selected.restrictedReason && (
+              <p className="rounded-lg bg-[#d94c4c]/10 px-2.5 py-1.5 text-[0.66rem] font-semibold text-[#8f2020]">
+                Restriction reason: {selected.restrictedReason}
+              </p>
+            )}
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="text-[0.62rem] font-extrabold uppercase tracking-widest text-[var(--ink-muted)]">Coins (+ / −)</label>

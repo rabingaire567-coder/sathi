@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,6 +20,7 @@ import { GiftSheet } from '../components/GiftSheet';
 import { api } from '../lib/api';
 import { useReels, useSavePost } from '../lib/queries';
 import { cn, copyText, formatNumber, isVideoUrl, mediaUrl, renderContent } from '../lib/utils';
+import { playVideo } from '../lib/video';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
 import type { Post } from '../lib/types';
@@ -82,12 +83,36 @@ function ReelSlide({ post, viewerId }: { post: Post; viewerId?: string }) {
   const [likes, setLikes] = useState(post.likesCount);
   const [shares, setShares] = useState(post.sharesCount);
   const [muted, setMuted] = useState(true);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(() => !isVideoUrl(post.image));
   const [giftOpen, setGiftOpen] = useState(false);
   const [commentOpen, setCommentOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const slideRef = useRef<HTMLDivElement>(null);
+  const userPaused = useRef(false);
   const isVideo = isVideoUrl(post.image);
   const isSelf = post.author.id === viewerId;
+
+  useEffect(() => {
+    const slide = slideRef.current;
+    const video = videoRef.current;
+    if (!slide || !video) return;
+    userPaused.current = false;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting && entry.intersectionRatio >= 0.6) {
+          if (!userPaused.current) playVideo(video);
+        } else {
+          video.pause();
+        }
+      },
+      { threshold: [0, 0.6, 0.95] },
+    );
+    observer.observe(slide);
+    return () => {
+      observer.disconnect();
+      video.pause();
+    };
+  }, [post.id]);
 
   const likeMutation = useMutation({
     mutationFn: () => api.post<{ liked: boolean; likesCount: number }>(`/posts/${post.id}/like`),
@@ -128,16 +153,18 @@ function ReelSlide({ post, viewerId }: { post: Post; viewerId?: string }) {
       return;
     }
     if (video.paused) {
-      video.play();
+      userPaused.current = false;
+      playVideo(video);
       setPlaying(true);
     } else {
+      userPaused.current = true;
       video.pause();
       setPlaying(false);
     }
   };
 
   return (
-    <div className="reel-frame mx-auto max-w-[440px]">
+    <div ref={slideRef} className="reel-frame mx-auto max-w-[440px]">
       {isVideo ? (
         <video
           ref={videoRef}
@@ -146,8 +173,10 @@ function ReelSlide({ post, viewerId }: { post: Post; viewerId?: string }) {
           playsInline
           loop
           muted={muted}
-          autoPlay
+          preload="metadata"
           onClick={togglePlay}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
         />
       ) : post.image ? (
         <img
@@ -164,7 +193,15 @@ function ReelSlide({ post, viewerId }: { post: Post; viewerId?: string }) {
         </div>
       )}
 
-      <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/85" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/85" />
+
+      {isVideo && !playing && (
+        <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/45 text-white shadow-xl backdrop-blur">
+            <Play size={28} className="ml-1 fill-current" />
+          </span>
+        </span>
+      )}
 
       <div className="absolute left-3 top-3 flex items-center gap-2">
         <span className="rounded-full bg-black/40 px-2.5 py-1 text-[0.62rem] font-extrabold uppercase tracking-widest text-white backdrop-blur">

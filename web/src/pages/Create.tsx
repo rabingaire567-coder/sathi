@@ -319,7 +319,18 @@ export default function Create() {
           {media && (
             <div className="relative mt-3 overflow-hidden rounded-2xl border border-white/40 bg-[#0b2318]">
               {mediaKind === 'video' ? (
-                <video src={mediaUrl(media)} controls className="max-h-[340px] w-full object-cover" />
+                <div>
+                  <video
+                    src={mediaUrl(media)}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="max-h-[340px] w-full bg-black object-contain"
+                  />
+                  <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-1 text-[0.6rem] font-extrabold uppercase tracking-wide text-white backdrop-blur">
+                    Video ready
+                  </span>
+                </div>
               ) : (
                 <img src={mediaUrl(media)} alt="Selected media" className="max-h-[340px] w-full object-cover" />
               )}

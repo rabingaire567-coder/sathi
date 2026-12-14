@@ -451,6 +451,7 @@ export function useFollow() {
       queryClient.invalidateQueries({ queryKey: qk.suggestions });
       queryClient.invalidateQueries({ queryKey: qk.explore });
       queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['follow-list'] });
       queryClient.invalidateQueries({ queryKey: qk.me });
     },
   });

@@ -11,6 +11,7 @@ import {
   Link2,
   MessageCircle,
   MoreHorizontal,
+  Play,
   Send,
   Share2,
   Trash2,
@@ -22,6 +23,7 @@ import { GiftSheet } from './GiftSheet';
 import { api } from '../lib/api';
 import { useComments, useSavePost } from '../lib/queries';
 import { cn, copyText, formatNumber, isVideoUrl, mediaUrl, renderContent, timeAgo } from '../lib/utils';
+import { playVideo } from '../lib/video';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
 import type { Post } from '../lib/types';
@@ -40,8 +42,6 @@ export function PostCard({ post, compact = false }: { post: Post; compact?: bool
   const [commentOpen, setCommentOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [burst, setBurst] = useState(false);
-  const [muted, setMuted] = useState(true);
-  const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     setLiked(post.liked);
@@ -269,30 +269,7 @@ export function PostCard({ post, compact = false }: { post: Post; compact?: bool
             role="presentation"
           >
             {isVideo ? (
-              <div className="relative">
-                <video
-                  ref={videoRef}
-                  src={mediaUrl(post.image)}
-                  className="post-media"
-                  playsInline
-                  loop
-                  muted={muted}
-                  autoPlay
-                  onClick={() => {
-                    const video = videoRef.current;
-                    if (!video) return;
-                    if (video.paused) video.play();
-                    else video.pause();
-                  }}
-                />
-                <button
-                  onClick={() => setMuted((value) => !value)}
-                  className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur"
-                  aria-label={muted ? 'Unmute' : 'Mute'}
-                >
-                  {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                </button>
-              </div>
+              <InlineVideo src={post.image || ''} label={post.content || 'Uploaded video'} />
             ) : (
               <img
                 src={mediaUrl(post.image)}
@@ -486,6 +463,122 @@ export function CommentSheet({
         ))}
       </div>
     </Modal>
+  );
+}
+
+function InlineVideo({ src, label }: { src: string; label: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const visible = useRef(false);
+  const userPaused = useRef(false);
+  const [muted, setMuted] = useState(true);
+  const [paused, setPaused] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [waiting, setWaiting] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    setReady(false);
+    setWaiting(true);
+    setFailed(false);
+    setPaused(true);
+    userPaused.current = false;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible.current = Boolean(entry?.isIntersecting) && entry.intersectionRatio >= 0.55;
+        if (!visible.current) {
+          video.pause();
+          return;
+        }
+        if (!userPaused.current) playVideo(video);
+      },
+      { threshold: [0, 0.55, 0.9] },
+    );
+    observer.observe(video);
+    return () => {
+      observer.disconnect();
+      video.pause();
+    };
+  }, [src]);
+
+  const toggle = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      userPaused.current = false;
+      if (failed) {
+        setFailed(false);
+        video.load();
+      }
+      playVideo(video);
+    } else {
+      userPaused.current = true;
+      video.pause();
+    }
+  };
+
+  return (
+    <div className="relative">
+      <video
+        ref={videoRef}
+        src={mediaUrl(src)}
+        className="post-media"
+        playsInline
+        loop
+        preload="metadata"
+        muted={muted}
+        aria-label={label}
+        onClick={toggle}
+        onPlay={() => setPaused(false)}
+        onPause={() => setPaused(true)}
+        onCanPlay={(event) => {
+          setReady(true);
+          setWaiting(false);
+          if (visible.current && !userPaused.current) playVideo(event.currentTarget);
+        }}
+        onWaiting={() => setWaiting(true)}
+        onPlaying={() => setWaiting(false)}
+        onError={() => {
+          setFailed(true);
+          setPaused(true);
+          setWaiting(false);
+        }}
+      />
+
+      <button
+        type="button"
+        onClick={() => setMuted((value) => !value)}
+        className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur"
+        aria-label={muted ? 'Unmute video' : 'Mute video'}
+      >
+        {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+      </button>
+
+      {failed ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0b2318]/55 p-4 text-center text-white">
+          <p className="text-[0.78rem] font-semibold">This video could not be played.</p>
+          <button
+            type="button"
+            onClick={toggle}
+            className="rounded-full bg-white/20 px-3 py-1.5 text-[0.7rem] font-bold backdrop-blur hover:bg-white/30"
+          >
+            Try again
+          </button>
+        </div>
+      ) : paused && ready ? (
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/45 text-white shadow-lg backdrop-blur">
+            <Play size={24} className="ml-0.5 fill-current" />
+          </span>
+        </span>
+      ) : waiting ? (
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span className="h-7 w-7 animate-spin rounded-full border-2 border-white/80 border-t-transparent" />
+        </span>
+      ) : null}
+    </div>
   );
 }
 

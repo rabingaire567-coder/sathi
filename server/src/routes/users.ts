@@ -4,7 +4,6 @@ import { prisma } from '../prisma';
 import { requireAuth, type AuthRequest } from '../auth';
 import {
   asyncHandler,
-  authorOf,
   containsText,
   getLikedPostIds,
   HttpError,
@@ -409,16 +408,60 @@ usersRouter.post(
   }),
 );
 
+async function listFollows(
+  req: AuthRequest,
+  res: import('express').Response,
+  kind: 'followers' | 'following',
+) {
+  const targetId = req.params.id;
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+  const target = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true },
+  });
+  if (!target) throw new HttpError(404, 'Profile not found.');
+
+  const where = kind === 'followers' ? { followingId: targetId } : { followerId: targetId };
+  const [follows, total] = await Promise.all([
+    prisma.follow.findMany({
+      where,
+      include: { follower: true, following: true },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    }),
+    prisma.follow.count({ where }),
+  ]);
+  const users = follows.map((follow) => (kind === 'followers' ? follow.follower : follow.following));
+
+  const viewerFollowing = req.userId
+    ? await prisma.follow.findMany({
+        where: {
+          followerId: req.userId,
+          followingId: { in: users.map((user) => user.id) },
+        },
+        select: { followingId: true },
+      })
+    : [];
+  const followingIds = new Set(viewerFollowing.map((follow) => follow.followingId));
+
+  res.json({
+    users: users.map((user) => ({
+      ...publicUser(user, req.userId),
+      isFollowing: followingIds.has(user.id),
+      isSelf: user.id === req.userId,
+    })),
+    total,
+  });
+}
+
 usersRouter.get(
   '/users/:id/followers',
-  asyncHandler(async (req, res) => {
-    const follows = await prisma.follow.findMany({
-      where: { followingId: req.params.id },
-      include: { follower: true },
-      take: 50,
-    });
-    res.json({ users: follows.map((follow) => authorOf(follow.follower)) });
-  }),
+  asyncHandler(async (req: AuthRequest, res) => listFollows(req, res, 'followers')),
+);
+
+usersRouter.get(
+  '/users/:id/following',
+  asyncHandler(async (req: AuthRequest, res) => listFollows(req, res, 'following')),
 );
 
 usersRouter.get(

@@ -37,6 +37,7 @@ import {
   VerifiedBadge,
 } from '../components/ui';
 import { PostGridCard } from '../components/PostCard';
+import { FollowListSheet } from '../components/FollowListSheet';
 import { GiftSheet } from '../components/GiftSheet';
 import { api } from '../lib/api';
 import {
@@ -63,6 +64,7 @@ export default function Profile() {
   const [tab, setTab] = useState<ProfileTab>('posts');
   const [menuOpen, setMenuOpen] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
+  const [followList, setFollowList] = useState<'followers' | 'following' | null>(null);
 
   const data = profile.data;
 
@@ -332,14 +334,24 @@ export default function Profile() {
               <p className="font-display text-lg font-extrabold leading-none">{formatNumber(user.postsCount)}</p>
               <p className="mt-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">Posts</p>
             </div>
-            <div>
+            <button
+              type="button"
+              onClick={() => setFollowList('followers')}
+              className="rounded-xl px-1 py-0.5 transition hover:bg-white/40"
+              aria-label={`View ${user.name}'s followers`}
+            >
               <p className="font-display text-lg font-extrabold leading-none">{formatNumber(user.followersCount)}</p>
               <p className="mt-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">Followers</p>
-            </div>
-            <div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFollowList('following')}
+              className="rounded-xl px-1 py-0.5 transition hover:bg-white/40"
+              aria-label={`View profiles ${user.name} follows`}
+            >
               <p className="font-display text-lg font-extrabold leading-none">{formatNumber(user.followingCount)}</p>
               <p className="mt-0.5 text-[0.62rem] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">Following</p>
-            </div>
+            </button>
           </div>
 
           {isSelf && (
@@ -464,6 +476,14 @@ export default function Profile() {
       )}
 
       <GiftSheet open={giftOpen} onClose={() => setGiftOpen(false)} receiver={user} />
+
+      <FollowListSheet
+        open={followList !== null}
+        onClose={() => setFollowList(null)}
+        userId={user.id}
+        handle={user.handle}
+        initial={followList || 'followers'}
+      />
     </div>
   );
 }

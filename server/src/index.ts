@@ -10,7 +10,7 @@ import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { env } from './env';
 import { prisma } from './prisma';
-import { attachUser } from './auth';
+import { attachUser, type AuthRequest } from './auth';
 import { asyncHandler, HttpError } from './utils';
 import { setIO } from './realtime';
 import {
@@ -69,6 +69,25 @@ app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev'));
 app.use(express.json({ limit: '3mb' }));
 app.use(express.urlencoded({ extended: true, limit: '3mb' }));
 app.use(attachUser);
+
+// Restricted accounts can still read the app, manage their login and open
+// notifications, but every write action is blocked until an admin lifts the
+// restriction. Keeping this in one middleware means new routes are covered
+// automatically.
+app.use('/api', (req: AuthRequest, res, next) => {
+  if (!req.userId || !req.userRestricted) return next();
+  if (req.userRole === 'admin' || req.userRole === 'moderator') return next();
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  if (req.path.startsWith('/auth/')) return next();
+  if (/^\/notifications\/(read-all|[^/]+\/read)$/.test(req.path)) return next();
+  const reason = req.userRestrictedReason?.trim();
+  return res.status(403).json({
+    error: reason
+      ? `Your account is restricted: ${reason}`
+      : 'Your account is restricted. Contact Sathi support to appeal.',
+    restricted: true,
+  });
+});
 
 app.use(
   rateLimit({

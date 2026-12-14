@@ -6,6 +6,8 @@ import { prisma } from './prisma';
 export interface AuthRequest extends Request {
   userId?: string;
   userRole?: string;
+  userRestricted?: boolean;
+  userRestrictedReason?: string | null;
 }
 
 export function signToken(userId: string): string {
@@ -29,11 +31,13 @@ export async function attachUser(req: AuthRequest, _res: Response, next: NextFun
     const payload = jwt.verify(token, env.jwtSecret) as { sub: string };
     const user = await prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, role: true },
+      select: { id: true, role: true, restricted: true, restrictedReason: true },
     });
     if (user) {
       req.userId = user.id;
       req.userRole = user.role;
+      req.userRestricted = user.restricted;
+      req.userRestrictedReason = user.restrictedReason;
     }
   } catch {
     // Invalid/expired token: treat as anonymous.

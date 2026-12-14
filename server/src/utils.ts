@@ -111,6 +111,9 @@ export function publicUser(user: any, viewerId?: string) {
           whoCanComment: user.whoCanComment,
           activityStatus: user.activityStatus,
           notificationPrefs: parseJson(user.notificationPrefs, {}),
+          restricted: Boolean(user.restricted),
+          restrictedReason: user.restrictedReason ?? null,
+          restrictedAt: user.restrictedAt ?? null,
         }
       : {}),
   };

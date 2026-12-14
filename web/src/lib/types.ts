@@ -47,6 +47,9 @@ export interface User extends UserSummary {
   whoCanComment?: string;
   activityStatus?: boolean;
   notificationPrefs?: Record<string, boolean>;
+  restricted?: boolean;
+  restrictedReason?: string | null;
+  restrictedAt?: string | null;
 }
 
 export interface Badges {
@@ -603,6 +606,8 @@ export interface AdminMember {
   bio?: string;
   followersCount?: number;
   postsCount?: number;
+  restricted?: boolean;
+  restrictedReason?: string | null;
   createdAt: string;
 }
 

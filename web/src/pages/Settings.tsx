@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   UserRound,
+  UsersRound,
   Wallet,
 } from 'lucide-react';
 import {
@@ -87,6 +88,25 @@ export default function Settings() {
           description: 'Account privacy, messages, comments and blocking',
           icon: ShieldCheck,
           tone: 'bg-[#8e6bd5]/12 text-[#5a3fa8]',
+        },
+      ],
+    },
+    {
+      title: 'Jobs & freelancing',
+      rows: [
+        {
+          to: '/jobs',
+          label: 'Jobs',
+          description: 'Browse open roles, post a vacancy and track applications',
+          icon: Briefcase,
+          tone: 'bg-[#2f8b5e]/12 text-[#1f6b4a]',
+        },
+        {
+          to: '/freelancers',
+          label: 'Hire a freelancer',
+          description: 'Find editors, designers, developers and writers across Nepal',
+          icon: UsersRound,
+          tone: 'bg-[#3a7bd5]/12 text-[#2a5fa8]',
         },
       ],
     },

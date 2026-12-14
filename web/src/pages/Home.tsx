@@ -21,6 +21,7 @@ import { PostCard } from '../components/PostCard';
 import { useInfiniteFeed, useStories } from '../lib/queries';
 import { useAuthStore } from '../store/auth';
 import { cn, formatNumber, greeting, mediaUrl, timeAgo } from '../lib/utils';
+import { pauseAllVideos, playVideo } from '../lib/video';
 import type { Story } from '../lib/types';
 
 type FeedTab = 'for-you' | 'following' | 'reels' | 'videos';
@@ -323,6 +324,12 @@ function StoryViewer({
     return () => window.removeEventListener('keydown', onKey);
   }, [index, stories.length, onIndex, onClose]);
 
+  // The feed behind the viewer keeps its own video elements mounted. Pause
+  // them when a story opens (photos have no video element to stop them).
+  useEffect(() => {
+    pauseAllVideos(story?.video ? videoRef.current : undefined);
+  }, [story?.id, story?.video]);
+
   // Some WebViews ignore autoplay even when the video is muted. Asking for
   // playback explicitly (and keeping it muted for the policy) makes story
   // videos start reliably on Android as well as desktop.
@@ -330,7 +337,7 @@ function StoryViewer({
     const video = videoRef.current;
     if (!video) return;
     video.muted = true;
-    video.play().catch(() => undefined);
+    playVideo(video);
   }, [index, storyVideo]);
 
   if (!story) return null;
@@ -395,7 +402,7 @@ function StoryViewer({
             }}
             onClick={(event) => {
               const video = event.currentTarget;
-              if (video.paused) video.play().catch(() => undefined);
+              if (video.paused) playVideo(video);
               else video.pause();
             }}
             onEnded={() => (index < stories.length - 1 ? onIndex(index + 1) : onClose())}

@@ -121,7 +121,7 @@ Live, always-on public instance (free Render web service + free Postgres):
 | --- | --- |
 | Web app | <https://sathi-r34l.onrender.com> |
 | Android APK | <https://sathi-r34l.onrender.com/download/sathi.apk> |
-| Version | 1.1.9 (versionCode 14) |
+| Version | 1.2.0 (versionCode 15) |
 | Setup guide | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) |
 
 The APK is signed, bundled with its own web assets and talks to the public API, so it
@@ -138,6 +138,24 @@ after 15 minutes without traffic, so the first visit can take ~1 minute to wake.
   streamed back with HTTP range support, which lets the player seek.
 - Story videos now render and autoplay in the viewer. The API also accepts the old
   client shape where a story video was sent in the `image` field.
+- Feed and reels coordinate playback: starting one video pauses the others, so two
+  soundtracks never overlap when scrolling or skipping. Videos also show a play button,
+  loading spinner and retry state before they start.
+
+### Profiles, admin tools and phone notifications
+
+- Tap **followers** or **following** on any profile to open a searchable list with
+  follow/unfollow buttons, exactly like Instagram.
+- Settings now has **Jobs** and **Hire a freelancer** shortcuts.
+- Admins can send a notification to all members, creators or restricted accounts, or to
+  one member from **Admin → Ledger**. Admins can also restrict an account for
+  inappropriate activity; restricted members can still browse and read notifications but
+  cannot post, message, follow or upload until the restriction is lifted. Both actions are
+  written to the audit log.
+- On Android, new messages and admin notices are posted to the phone's notification tray.
+  Tapping one opens the right screen. Closed-app delivery needs FCM credentials (a later
+  native step); notifications are delivered while the app is running or recently
+  backgrounded.
 
 Google sign-in on the web needs `https://sathi-r34l.onrender.com` in the OAuth client's
 authorized JavaScript origins (see `docs/GOOGLE_SIGNIN.md`); email/password login works
@@ -190,19 +208,19 @@ loader point balances hidden from the public directory.
 ## Android
 
 The Capacitor project lives in `web/android`. App ID `np.com.sathi.app`, name **Sathi**,
-version `1.1.9` (versionCode `14`). Google Sign-In is wired for both the native app and
+version `1.2.0` (versionCode `15`). Google Sign-In is wired for both the native app and
 the web build — see **[docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md)**.
 
 Pre-built artifacts are in `release/`:
 
 | File | Use |
 | --- | --- |
-| `sathi-1.1.9-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
-| `sathi-1.1.9-online.aab` | Same build as an app bundle |
-| `sathi-1.1.9-online-debug.apk` | Debug-signed copy for test installs |
+| `sathi-1.2.0-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
+| `sathi-1.2.0-online.aab` | Same build as an app bundle |
+| `sathi-1.2.0-online-debug.apk` | Debug-signed copy for test installs |
 
 The APK is also served at <https://sathi-r34l.onrender.com/download/sathi.apk> and attached
-to GitHub release `v1.1.9`. It works on mobile data anywhere; the PC does not need to be
+to GitHub release `v1.2.0`. It works on mobile data anywhere; the PC does not need to be
 on. The web assets are bundled, so web changes need a new APK for installed native users.
 The older LAN/tunnel instructions remain in [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
 
