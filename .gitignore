@@ -40,6 +40,7 @@ web/android/keystore/*.keystore
 Thumbs.db
 .idea/
 .vscode/
+.neon
 
 # Local database/export backups (may contain private user data)
 backups/

@@ -1,29 +1,21 @@
-# Free, no-credit-card deployment of the whole Sathi stack on Render.
+# Free, no-credit-card deployment of the Sathi web/API layer on Render.
 #
 # What this creates: one free web service that serves the API, the built React
 # app, media and Socket.IO from a single HTTPS URL. Uploads are stored in the
 # database (`MEDIA_STORAGE=db`) because a free Render service has no persistent
-# disk. The database itself is an external free Postgres (Neon) that you paste
-# in as DATABASE_URL when Render asks for it.
+# disk. The database is an external free Neon Postgres; paste its connection
+# string into DATABASE_URL when Render asks for it.
 #
 # How to use it:
 #   1. Push this folder to a GitHub repository.
-#   2. Render dashboard -> New -> Blueprint -> choose the repository.
-#   3. Click Apply. Render creates the web service AND the free Postgres.
+#   2. Create a free Neon project at https://neon.com and copy its connection
+#      string (keep `?sslmode=require`).
+#   3. Render dashboard -> New -> Blueprint -> choose the repository.
+#   4. Click Apply, then paste the Neon URL for DATABASE_URL.
 #
-# The bundled free Postgres expires after 30 days. For a longer-lived database,
-# create a free Neon project and replace DATABASE_URL afterwards
-# (docs/RENDER_FREE_DEPLOY.md).
-
-databases:
-  # Free Render Postgres, created by the same blueprint so there is nothing to
-  # copy and paste. Free databases expire after 30 days; move to Neon or a VPS
-  # before then (docs/RENDER_FREE_DEPLOY.md).
-  - name: sathi-db
-    databaseName: sathi
-    user: sathi
-    plan: free
-    region: singapore
+# Do not create a free Render Postgres for production: it expires 30 days after
+# creation and Render deletes it after a 14-day grace period. Neon Free has no
+# expiry. See docs/RENDER_FREE_DEPLOY.md.
 
 services:
   - type: web
@@ -53,9 +45,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: DATABASE_URL
-        fromDatabase:
-          name: sathi-db
-          property: connectionString
+        sync: false
       # Web client first, Android client second. The API uses the first for
       # browser sign-in and accepts either as a valid token audience.
       - key: GOOGLE_CLIENT_ID
