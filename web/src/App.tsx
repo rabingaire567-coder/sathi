@@ -24,6 +24,7 @@ import JobDetail from './pages/JobDetail';
 import Freelancers from './pages/Freelancers';
 import FreelancerProfile from './pages/FreelancerProfile';
 import FreelancerStudio from './pages/FreelancerStudio';
+import FreelancerOrders from './pages/FreelancerOrders';
 import Marketplace from './pages/Marketplace';
 import OrderDetail from './pages/OrderDetail';
 import ProductDetail from './pages/ProductDetail';
@@ -41,6 +42,7 @@ import Privacy from './pages/Privacy';
 import NotificationPrefs from './pages/NotificationPrefs';
 import Help from './pages/Help';
 import Admin from './pages/Admin';
+import { Live, LiveRoomPage } from './pages/Live';
 import NotFound from './pages/NotFound';
 
 const queryClient = new QueryClient({
@@ -101,6 +103,8 @@ export default function App() {
             <Route path="explore" element={<Explore />} />
             <Route path="reels" element={<Reels />} />
             <Route path="create" element={<Create />} />
+            <Route path="live" element={<Live />} />
+            <Route path="live/:id" element={<LiveRoomPage />} />
             <Route path="messages" element={<Messages />} />
             <Route path="messages/:id" element={<Chat />} />
             <Route path="post/:id" element={<PostDetail />} />
@@ -114,6 +118,7 @@ export default function App() {
             <Route path="jobs/:id" element={<JobDetail />} />
             <Route path="freelancers" element={<Freelancers />} />
             <Route path="freelancers/:handle" element={<FreelancerProfile />} />
+            <Route path="freelancer/orders" element={<FreelancerOrders />} />
             <Route path="become-freelancer" element={<FreelancerStudio />} />
             <Route path="settings/freelancer" element={<FreelancerStudio />} />
             <Route path="marketplace" element={<Marketplace />} />

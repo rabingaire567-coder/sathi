@@ -14,9 +14,8 @@ policy answers and the upload checklist.
 >   the web/app used outside Play, **or**
 > - distribute the money-loader build directly as an APK outside Play.
 >
-> The current AAB is suitable for internal testing, direct distribution, and
-> demonstrating the product. Do not submit it to production without resolving the
-> billing policy.
+> The current AAB is suitable for internal testing and direct APK distribution.
+> Do not submit it to Google Play production without resolving the billing policy.
 
 ---
 
@@ -117,7 +116,7 @@ Screenshot captions and the exact upload order are in
 
 The captured set already follows this order (login, home, analytics, gifts, earnings,
 marketplace, agency, explore). Keep text overlays short and do not show real personal
-data. Use the demo accounts.
+data. Use dedicated test accounts for the screenshots.
 
 ## 4. Content rating questionnaire
 
@@ -154,27 +153,22 @@ from the user's Google account (used only for login and profile). No Google pass
 ever received.
 
 - Data is encrypted in transit in production (HTTPS).
-- Users can request deletion at `privacy@sathi.app`.
+- Users can deactivate or delete their account from Settings → Account status (30-day
+  deletion grace period, cancellable by logging in) or email `privacy@sathi.app`.
 - Data is not sold.
 - Data handling follows the published privacy policy.
 
 ## 6. App access for reviewers
 
-Provide a demo account so reviewers can see the full app:
+Create dedicated reviewer accounts and enter their credentials only in **Play Console →
+App access** (never commit credentials to this repository):
 
-```
-Email: rabin@sathi.app
-Password: Sathi@123
-```
+- One regular member account so reviewers can browse the feed, stories, chat, live,
+  marketplace and freelancer flows.
+- One reviewer admin account with the `admin` role if admin screens need review.
 
-If the reviewer needs admin screens:
-
-```
-Email: admin@sathi.app
-Password: Admin@123
-```
-
-Do **not** require SMS/OTP for the demo account.
+Do not require SMS/OTP for reviewer accounts. Rotate or disable both accounts after the
+review is complete.
 
 ## 7. Upload checklist
 
@@ -183,8 +177,8 @@ Do **not** require SMS/OTP for the demo account.
    data safety, government apps, financial features (if asked).
 3. Set up **Store listing**: name, short/full description, icon, feature graphic,
    screenshots, contact details.
-4. Create an **Internal testing** release and upload
-   `release/sathi-1.0.3-online.aab`.
+4. Create an **Internal testing** release and upload the latest signed `.aab` in
+   `release/` (version 1.3.0 once built).
 5. Add internal testers and install from the Play link to verify on a real device.
 6. Fix the **digital goods billing** issue described at the top.
 7. Point the app at the production HTTPS API and rebuild the AAB with an incremented
@@ -195,14 +189,17 @@ Do **not** require SMS/OTP for the demo account.
 ## 8. Release notes template
 
 ```
-Sathi 1.0.1
+Sathi 1.3.0
 • A complete social and creator-economy app for Nepal
 • Feed, reels, stories and explore
+• Messenger-style chat with photos and voice notes
 • Friends, real-time messages and groups
-• Jobs, freelancers and marketplace
+• Live streaming for Rising Creator members
+• Jobs, freelancers with coin escrow and marketplace (physical + digital)
 • Creator analytics, gifts, coins and wallet
 • Cash coin top-ups from approved money loaders and payout requests
-• Verification, monetization and agencies
+• Paid verification (monthly or annual) with admin review
+• Monetization, agencies, account deactivation and deletion
 • Sign in with Google on web and Android
 ```
 
@@ -211,5 +208,5 @@ Sathi 1.0.1
 - Monitor crashes in **Android vitals**.
 - Respond to policy emails within the stated deadline.
 - Keep the keystore and `keystore.properties` backed up.
-- Rotate the demo admin password before a public launch.
-- Replace demo media and review the privacy policy with a lawyer.
+- Rotate or disable reviewer/admin passwords after the review is complete.
+- Keep the privacy policy and terms of service reviewed by a lawyer.

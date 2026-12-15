@@ -1,13 +1,11 @@
 # Sathi Terms of Service
 
-**Last updated: 29 November 2026**
+**Last updated: 15 December 2026**
 
 These terms govern your use of the Sathi app, website and services (the “Service”),
-operated by **[COMPANY NAME]** (“Sathi”, “we”). By creating an account or using the
-Service you agree to these terms. If you do not agree, do not use Sathi.
-
-> This is a template prepared for the Sathi demo. Have it reviewed by a qualified lawyer
-> and replace the placeholders before launch.
+operated by Sathi, Kathmandu, Nepal (“Sathi”, “we”). By creating an account or using the
+Service you agree to these terms. If you do not agree, do not use Sathi. These terms are
+also published in the app under Help & about → Terms.
 
 ## 1. Eligibility
 
@@ -48,16 +46,20 @@ reverse-engineer, overload or disrupt the Service.
 
 ## 5. Coins, money loaders and fees
 
-- Coins are bought with cash from an approved independent money loader. The loader sets
-  the retail price within the platform's limits and is responsible for the cash it takes.
+- Coins are bought with cash from an approved independent money loader at the published
+  rate of NPR 320 per 100 coins. Loaders sell coins to members at the fixed retail rate of
+  NPR 340 per 100 coins only and are responsible for the cash they take.
 - Sathi does not process card or wallet payments and never asks for a payment password,
   PIN or OTP.
-- Prices are shown in Nepalese Rupees (NPR) and may change.
-- Coins are a prepaid platform credit. They have no cash value outside Sathi, are not
-  transferable, and are not refundable except where required by law or stated at
-  purchase.
-- Marketplace sales and freelance work are settled directly between the parties unless
-  they agree otherwise in writing.
+- Coins are a prepaid platform credit used for gifts, marketplace purchases, gig orders and
+  paid verification. They have no cash value outside Sathi and are not refundable except
+  where required by law or stated at purchase.
+- Marketplace and gig orders are paid in coins held in escrow by Sathi. The seller or
+  freelancer receives the full order amount (Sathi charges a 0% fee on marketplace and gig
+  orders) when the buyer confirms delivery or receipt. If something goes wrong, the buyer
+  can open a dispute before confirming and Sathi may release or refund the escrow coins.
+- Paid verification costs 100 coins per month or 1,100 coins per year; fees are refunded
+  if the request is rejected. The Sathi team may also grant a blue tick at no cost.
 - Gifts: the creator receives the published share of the gift value; the rest supports
   the platform.
 - Withdrawals require a valid payout account, a minimum balance and admin review. We may
@@ -65,13 +67,14 @@ reverse-engineer, overload or disrupt the Service.
 - Suspicious activity, fake loader records or attempts to create coins without payment
   may lead to suspension while we investigate.
 
-## 6. Creator monetization and verification
+## 6. Creator monetization, Live and verification
 
-Monetization is application or invitation based. You must meet the published
-requirements and follow these terms. Fake engagement, purchased followers, impersonation
-and fake engagement are prohibited and lead to removal from the programme. Verification
-is granted by review and may be time-limited; we may remove a badge if an account
-violates these terms or misleads people.
+Monetization and Live are application or invitation based; Live requires the Rising
+Creator tier unless an admin unlocks it. You must meet the published requirements and
+follow these terms. Fake engagement, purchased followers and impersonation are prohibited
+and lead to removal from the programme. Verification is granted after review of the
+citizenship document and payment; a badge may be time-limited and we may remove it if an
+account violates these terms or misleads people.
 
 ## 7. Agencies
 
@@ -83,8 +86,10 @@ fraud. Only the owner can claim the shared wallet once the threshold is met.
 
 Sathi provides the platform, not the underlying goods or services. Buyers and sellers,
 clients and freelancers are responsible for their agreement, quality, legality, taxes
-and delivery. We may remove listings that break these terms. Disputes should first be
-resolved between the parties; we may assist where appropriate.
+and delivery. Digital products such as PDFs, study notes and templates must be lawfully
+owned by the seller. We may remove listings that break these terms. Disputes go through
+the in-app order dispute flow; Sathi reviews disputed escrow orders and may release or
+refund the held coins.
 
 ## 9. Third-party services
 
@@ -112,9 +117,11 @@ the 12 months before the claim. Nothing limits liability that cannot be limited 
 
 ## 13. Termination
 
-You may stop using Sathi at any time and request account deletion. We may suspend or
-terminate access for violations, legal requirements or risk. Where lawful, we will give
-notice and handle legitimate outstanding balances in good faith.
+You may deactivate your account in Settings → Account status, or delete it. Deletion is
+scheduled with a 30-day grace period and cancelled automatically if you log in during
+that period. We may suspend or terminate access for violations, legal requirements or
+risk. Where lawful, we will give notice and handle legitimate outstanding balances in
+good faith.
 
 ## 14. Governing law
 
@@ -129,5 +136,5 @@ Continued use after the effective date means you accept the updated terms.
 ## 16. Contact
 
 **Sathi — Legal**
-[COMPANY NAME], [ADDRESS], Kathmandu, Nepal
+Kathmandu, Nepal
 Email: **legal@sathi.app** · Support: **support@sathi.app**

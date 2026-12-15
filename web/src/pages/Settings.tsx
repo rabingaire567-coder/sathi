@@ -18,13 +18,17 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  TriangleAlert,
   UserRound,
+  UserX,
   UsersRound,
   Wallet,
 } from 'lucide-react';
 import {
   Avatar,
   Button,
+  Field,
   GlassCard,
   InfoBanner,
   Modal,
@@ -32,7 +36,7 @@ import {
   VerifiedBadge,
 } from '../components/ui';
 import { disconnectSocket } from '../lib/socket';
-import { useMe } from '../lib/queries';
+import { useDeactivateAccount, useDeleteAccount, useMe } from '../lib/queries';
 import { formatNumber } from '../lib/utils';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
@@ -52,7 +56,64 @@ export default function Settings() {
   const me = useMe();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  const deactivate = useDeactivateAccount();
+  const deleteAccount = useDeleteAccount();
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [dangerMode, setDangerMode] = useState<'deactivate' | 'delete' | null>(null);
+  const [dangerPassword, setDangerPassword] = useState('');
+  const [dangerReason, setDangerReason] = useState('');
+  const [dangerError, setDangerError] = useState('');
+
+  const closeDanger = () => {
+    if (deactivate.isPending || deleteAccount.isPending) return;
+    setDangerMode(null);
+    setDangerPassword('');
+    setDangerReason('');
+    setDangerError('');
+  };
+
+  const afterAccountRemoved = () => {
+    disconnectSocket();
+    queryClient.clear();
+    setDangerMode(null);
+    navigate('/login', { replace: true });
+  };
+
+  const submitDeactivate = async () => {
+    setDangerError('');
+    if (!dangerPassword) {
+      setDangerError('Enter your password to deactivate your account.');
+      return;
+    }
+    try {
+      const result = await deactivate.mutateAsync(dangerPassword);
+      toast.success(result.message || 'Your account is deactivated. Sign in again any time to reactivate it.');
+      afterAccountRemoved();
+    } catch (error) {
+      setDangerError((error as Error).message);
+    }
+  };
+
+  const submitDelete = async () => {
+    setDangerError('');
+    if (!dangerPassword) {
+      setDangerError('Enter your password to confirm account deletion.');
+      return;
+    }
+    try {
+      const result = await deleteAccount.mutateAsync({
+        password: dangerPassword,
+        reason: dangerReason.trim() || undefined,
+      });
+      toast.success(
+        result.message ||
+          'Your account is scheduled for deletion in 30 days. Sign in again within 30 days to cancel.',
+      );
+      afterAccountRemoved();
+    } catch (error) {
+      setDangerError((error as Error).message);
+    }
+  };
 
   const profile = me.data?.user || user;
 
@@ -320,6 +381,54 @@ export default function Settings() {
             </span>
           </button>
         </GlassCard>
+
+        <div>
+          <p className="mb-1.5 px-1 text-[0.62rem] font-extrabold uppercase tracking-[0.14em] text-white/70">
+            Account status
+          </p>
+          <GlassCard className="p-1.5">
+            <button
+              onClick={() => {
+                setDangerError('');
+                setDangerPassword('');
+                setDangerMode('deactivate');
+              }}
+              className="flex w-full items-center gap-2.5 rounded-2xl px-2 py-2.5 text-left transition hover:bg-[#0b2318]/6"
+            >
+              <span className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#e0a51c]/18 text-[#8a5a00]">
+                <UserX size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.82rem] font-bold">Deactivate account</span>
+                <span className="block text-[0.66rem] text-[var(--ink-muted)]">
+                  Hide your profile and posts temporarily. Sign in again to reactivate.
+                </span>
+              </span>
+              <ChevronRight size={16} className="flex-none text-[var(--ink-muted)]" />
+            </button>
+            <div className="mx-3 h-px bg-[#0b2318]/8" />
+            <button
+              onClick={() => {
+                setDangerError('');
+                setDangerPassword('');
+                setDangerReason('');
+                setDangerMode('delete');
+              }}
+              className="flex w-full items-center gap-2.5 rounded-2xl px-2 py-2.5 text-left transition hover:bg-[#a52c2c]/6"
+            >
+              <span className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#a52c2c]/10 text-[#a52c2c]">
+                <Trash2 size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.82rem] font-bold text-[#a52c2c]">Delete account</span>
+                <span className="block text-[0.66rem] text-[var(--ink-muted)]">
+                  Permanently remove your account after a 30-day grace period.
+                </span>
+              </span>
+              <ChevronRight size={16} className="flex-none text-[var(--ink-muted)]" />
+            </button>
+          </GlassCard>
+        </div>
       </div>
 
       <InfoBanner tone="info" className="mt-3">
@@ -361,6 +470,100 @@ export default function Settings() {
         <p className="mt-2 text-[0.68rem] leading-snug text-[var(--ink-muted)]">
           Drafts saved on this device will remain. Anything unsent will be lost.
         </p>
+      </Modal>
+
+      <Modal
+        open={dangerMode !== null}
+        onClose={closeDanger}
+        title={dangerMode === 'delete' ? 'Delete your Sathi account?' : 'Deactivate your Sathi account?'}
+        description={
+          dangerMode === 'delete'
+            ? 'Your account will be scheduled for permanent deletion after 30 days.'
+            : 'Your profile and posts will be hidden until you sign in again.'
+        }
+        footer={
+          <div className="flex gap-2">
+            <Button variant="soft" className="flex-1" onClick={closeDanger} disabled={deactivate.isPending || deleteAccount.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              className="flex-1"
+              loading={dangerMode === 'delete' ? deleteAccount.isPending : deactivate.isPending}
+              onClick={dangerMode === 'delete' ? submitDelete : submitDeactivate}
+            >
+              {dangerMode === 'delete' ? (
+                <>
+                  <Trash2 size={15} /> Schedule deletion
+                </>
+              ) : (
+                <>
+                  <UserX size={15} /> Deactivate
+                </>
+              )}
+            </Button>
+          </div>
+        }
+      >
+        {dangerMode === 'delete' ? (
+          <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-[#d94c4c]/25 bg-[#d94c4c]/8 px-3 py-2.5 text-[0.72rem] leading-snug text-[#8f2020]">
+            <TriangleAlert size={16} className="mt-0.5 flex-none" />
+            <div>
+              <p className="font-bold">30-day grace period</p>
+              <p className="mt-0.5">
+                Your profile is hidden immediately. Sign in again within 30 days to cancel deletion. After 30
+                days your profile, posts, messages and coins are permanently removed and cannot be recovered.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="mb-3 rounded-2xl bg-[#0b2318]/6 px-3 py-2.5 text-[0.72rem] leading-snug text-[var(--ink-soft)]">
+            Your profile and posts are hidden from other members while deactivated. Sign in again at any time
+            to reactivate your account — nothing is deleted.
+          </div>
+        )}
+
+        {dangerMode === 'delete' && (
+          <div className="mb-3">
+            <label className="mb-1 block text-[0.7rem] font-bold text-[var(--ink-soft)]" htmlFor="delete-reason">
+              Reason <span className="font-medium text-[var(--ink-muted)]">(optional)</span>
+            </label>
+            <textarea
+              id="delete-reason"
+              value={dangerReason}
+              onChange={(event) => setDangerReason(event.target.value.slice(0, 300))}
+              rows={2}
+              placeholder="Tell us why you are leaving so we can improve Sathi."
+              className="field resize-none text-[0.8rem]"
+            />
+          </div>
+        )}
+
+        <Field
+          label="Confirm your password"
+          hint={dangerMode === 'delete' ? 'Required to schedule deletion.' : 'Required to deactivate your account.'}
+        >
+          <input
+            type="password"
+            value={dangerPassword}
+            onChange={(event) => setDangerPassword(event.target.value)}
+            autoComplete="current-password"
+            placeholder="Enter your password"
+            className="field"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                void (dangerMode === 'delete' ? submitDelete() : submitDeactivate());
+              }
+            }}
+          />
+        </Field>
+
+        {dangerError && (
+          <p className="mt-2 rounded-xl bg-[#d94c4c]/10 px-3 py-2 text-[0.72rem] font-semibold text-[#8f2020]">
+            {dangerError}
+          </p>
+        )}
       </Modal>
     </div>
   );

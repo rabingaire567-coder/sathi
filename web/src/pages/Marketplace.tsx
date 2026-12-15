@@ -5,6 +5,8 @@ import {
   Camera,
   CheckCircle2,
   Coins,
+  FileText,
+  FileUp,
   MapPin,
   Package,
   Pencil,
@@ -27,6 +29,7 @@ import {
   PageHeader,
   SearchInput,
   Tabs,
+  Toggle,
   VerifiedBadge,
 } from '../components/ui';
 import {
@@ -49,11 +52,16 @@ const categories = [
   'Electronics',
   'Fashion',
   'Books',
+  'Study Notes & PDFs',
+  'Digital Products',
+  'Templates & Designs',
   'Accessories',
   'Home & Living',
   'Sports',
   'Other',
 ];
+
+const COIN_NPR_RATE = 3.4;
 
 const conditions = ['All', 'New', 'Like new', 'Used'];
 
@@ -210,8 +218,14 @@ export default function Marketplace() {
                       <Package size={30} />
                     </span>
                   )}
-                  <span className="absolute left-2 top-2 rounded-full bg-[#0b2318]/65 px-2 py-0.5 text-[0.58rem] font-extrabold uppercase tracking-wide text-white backdrop-blur">
-                    {product.condition}
+                  <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-[#0b2318]/65 px-2 py-0.5 text-[0.58rem] font-extrabold uppercase tracking-wide text-white backdrop-blur">
+                    {product.digital ? (
+                      <>
+                        <FileText size={10} /> Digital
+                      </>
+                    ) : (
+                      product.condition
+                    )}
                   </span>
                   {product.mine ? (
                     <span className="absolute right-2 top-2 rounded-full bg-[#f0c14b] px-2 py-0.5 text-[0.58rem] font-extrabold uppercase text-[#4c3510]">
@@ -234,7 +248,7 @@ export default function Marketplace() {
                     ≈ {formatNpr(product.priceNpr ?? product.price)}
                   </p>
                   <p className="mt-0.5 flex items-center gap-1 truncate text-[0.62rem] text-[var(--ink-muted)]">
-                    <MapPin size={10} /> {product.location || 'Nepal'}
+                    <MapPin size={10} /> {product.location || (product.digital ? 'Instant download' : 'Nepal')}
                   </p>
                   <div className="mt-1.5 flex items-center gap-1.5 border-t border-white/40 pt-1.5">
                     <Avatar src={product.seller.avatar} name={product.seller.name} size="xs" verified={product.seller.verified} />
@@ -253,11 +267,12 @@ export default function Marketplace() {
 
           <InfoBanner tone="info" className="mt-4">
             <span className="flex items-center gap-1.5 font-semibold">
-              <ShieldCheck size={14} /> Pay in coins. Your money is held in escrow until you receive the item.
+              <ShieldCheck size={14} /> Pay in coins. Your coins are held in escrow until you receive the item.
             </span>
             <p className="mt-1 text-[0.68rem] opacity-85">
-              The seller is paid only after you confirm delivery. If something goes wrong, open a dispute
-              before the seller is paid.
+              Digital products such as PDFs, study notes and templates unlock for download as soon as payment
+              is held, and the seller is paid when you confirm. If something goes wrong, open a dispute before
+              confirming.
             </p>
           </InfoBanner>
         </>
@@ -296,7 +311,9 @@ export default function Marketplace() {
                   {product.title}
                 </Link>
                 <p className="text-[0.68rem] text-[var(--ink-muted)]">
-                  {product.category} · {product.condition} · {product.stock} in stock · {timeAgo(product.createdAt)}
+                  {product.category} · {product.digital ? 'Digital download' : product.condition} ·{' '}
+                  {product.digital ? `${product.stock} copies left` : `${product.stock} in stock`} ·{' '}
+                  {timeAgo(product.createdAt)}
                 </p>
                 <p className="mt-0.5 flex items-center gap-1 text-[0.76rem] font-extrabold text-[#0f6b46]">
                   <Coins size={12} /> {coinsLabel(product.priceCoins)}
@@ -419,45 +436,106 @@ function DeleteProduct({ product }: { product: Product }) {
   );
 }
 
+const emptyProductForm = {
+  title: '',
+  description: '',
+  priceCoins: '',
+  stock: '1',
+  category: 'Electronics',
+  condition: 'Used',
+  location: 'Kathmandu',
+  image: '',
+  digital: false,
+  fileUrl: '',
+  fileName: '',
+  fileSize: 0,
+  fileMime: '',
+};
+
 function CreateProductModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const create = useCreateProduct();
   const upload = useUpload();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState({
-    title: '',
-    description: '',
-    priceCoins: '',
-    stock: '1',
-    category: 'Electronics',
-    condition: 'Used',
-    location: 'Kathmandu',
-    image: '',
-  });
+  const digitalFileRef = useRef<HTMLInputElement>(null);
+  const [form, setForm] = useState(emptyProductForm);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
-  const set = (key: keyof typeof form, value: string) =>
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
   const coins = Number(form.priceCoins) || 0;
+  const digital = form.digital;
+
+  const handleImage = async (file?: File | null) => {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast.error('Photo must be smaller than 8MB.');
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const result = await upload.mutateAsync(file);
+      set('image', result.url);
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleDigitalFile = async (file?: File | null) => {
+    if (!file) return;
+    if (file.size > 200 * 1024 * 1024) {
+      toast.error('Digital files can be up to 200MB.');
+      return;
+    }
+    setUploadingFile(true);
+    try {
+      const result = await upload.mutateAsync(file);
+      setForm((current) => ({
+        ...current,
+        fileUrl: result.url,
+        fileName: file.name.slice(0, 160),
+        fileSize: result.size || file.size,
+        fileMime: file.type || 'application/octet-stream',
+      }));
+      toast.success('Digital file uploaded.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const close = () => {
+    if (create.isPending) return;
+    onClose();
+  };
 
   const submit = async () => {
     try {
       await create.mutateAsync({
-        ...form,
+        title: form.title,
+        description: form.description,
         priceCoins: coins,
-        stock: Number(form.stock) || 0,
+        stock: digital ? Number(form.stock) || 999 : Number(form.stock),
+        category: form.category,
+        condition: digital ? 'New' : form.condition,
+        location: digital ? 'Instant download' : form.location,
         image: form.image || undefined,
+        digital,
+        ...(digital
+          ? {
+              fileUrl: form.fileUrl,
+              fileName: form.fileName,
+              fileSize: form.fileSize,
+              fileMime: form.fileMime,
+            }
+          : {}),
       });
-      toast.success('Listing published.');
-      setForm({
-        title: '',
-        description: '',
-        priceCoins: '',
-        stock: '1',
-        category: 'Electronics',
-        condition: 'Used',
-        location: 'Kathmandu',
-        image: '',
-      });
+      toast.success(digital ? 'Digital product published.' : 'Listing published.');
+      setForm(emptyProductForm);
       onClose();
     } catch (error) {
       toast.error((error as Error).message);
@@ -467,9 +545,13 @@ function CreateProductModal({ open, onClose }: { open: boolean; onClose: () => v
   return (
     <Modal
       open={open}
-      onClose={onClose}
-      title="Sell an item"
-      description="A clear photo and honest description sell fastest. Buyers pay in coins."
+      onClose={close}
+      title={digital ? 'Sell a digital product' : 'Sell an item'}
+      description={
+        digital
+          ? 'Upload a PDF, study notes, template or other file. Buyers pay in coins and download it instantly.'
+          : 'A clear photo and honest description sell fastest. Buyers pay in coins.'
+      }
       size="lg"
       footer={
         <Button
@@ -479,35 +561,119 @@ function CreateProductModal({ open, onClose }: { open: boolean; onClose: () => v
             form.title.trim().length < 3 ||
             form.description.trim().length < 5 ||
             coins < 1 ||
-            Number(form.stock) < 1
+            (digital ? !form.fileUrl : Number(form.stock) < 1)
           }
           onClick={submit}
         >
-          <Plus size={15} /> Publish listing
+          <Plus size={15} /> {digital ? 'Publish digital product' : 'Publish listing'}
         </Button>
       }
     >
       <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#0b2318]/6 px-3 py-2.5 sm:col-span-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#0b2318]/8 text-[#0f6b46]">
+              <FileText size={17} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[0.8rem] font-bold">Digital product</p>
+              <p className="text-[0.64rem] leading-snug text-[var(--ink-muted)]">
+                PDFs, study notes, templates, designs — delivered as an instant download.
+              </p>
+            </div>
+          </div>
+          <Toggle
+            checked={form.digital}
+            onChange={(checked) =>
+              setForm((current) => ({
+                ...current,
+                digital: checked,
+                stock: checked && current.stock === '1' ? '999' : current.stock,
+                category:
+                  checked && !['Study Notes & PDFs', 'Digital Products', 'Templates & Designs'].includes(current.category)
+                    ? 'Digital Products'
+                    : current.category,
+                ...(checked ? {} : { fileUrl: '', fileName: '', fileSize: 0, fileMime: '' }),
+              }))
+            }
+            label="Digital product"
+          />
+        </div>
+
+        {digital && (
+          <div className="sm:col-span-2">
+            <p className="field-label">Digital file</p>
+            <button
+              type="button"
+              onClick={() => digitalFileRef.current?.click()}
+              disabled={uploadingFile}
+              className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-[#0b2318]/20 bg-white/25 p-3 text-left transition hover:bg-white/40 disabled:opacity-60"
+            >
+              {form.fileUrl ? (
+                <span className="flex h-12 w-12 flex-none items-center justify-center rounded-xl bg-[#2f8b5e]/15 text-[#1f6b4a]">
+                  <FileText size={22} />
+                </span>
+              ) : (
+                <span className="flex h-12 w-12 flex-none items-center justify-center rounded-xl bg-white/50">
+                  {uploadingFile ? (
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#2f8b5e] border-t-transparent" />
+                  ) : (
+                    <FileUp size={20} />
+                  )}
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[0.8rem] font-bold">
+                  {uploadingFile
+                    ? 'Uploading file…'
+                    : form.fileName || 'Choose a PDF, ZIP, slides or document'}
+                </span>
+                <span className="block text-[0.66rem] text-[var(--ink-muted)]">
+                  {form.fileUrl
+                    ? `${(form.fileSize / (1024 * 1024)).toFixed(2)} MB · ready to sell · tap to replace`
+                    : 'Up to 200MB. Buyers only receive this file after paying in coins.'}
+                </span>
+              </span>
+            </button>
+            <input
+              ref={digitalFileRef}
+              type="file"
+              accept=".pdf,.zip,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,application/pdf,application/zip,application/msword,application/vnd.openxmlformats-officedocument.*,text/plain,text/csv"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                void handleDigitalFile(file);
+              }}
+            />
+          </div>
+        )}
+
         <div className="sm:col-span-2">
-          <p className="field-label">Photo</p>
+          <p className="field-label">{digital ? 'Cover image (optional)' : 'Photo'}</p>
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-[#0b2318]/20 bg-white/25 p-3 text-left transition hover:bg-white/40"
+            disabled={uploadingImage}
+            className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-[#0b2318]/20 bg-white/25 p-3 text-left transition hover:bg-white/40 disabled:opacity-60"
           >
             {form.image ? (
               <img src={mediaUrl(form.image)} alt="" className="h-16 w-16 rounded-xl object-cover" />
             ) : (
               <span className="flex h-16 w-16 items-center justify-center rounded-xl bg-white/40">
-                <Camera size={22} />
+                {uploadingImage ? (
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#2f8b5e] border-t-transparent" />
+                ) : (
+                  <Camera size={22} />
+                )}
               </span>
             )}
             <span className="min-w-0 flex-1">
               <span className="block text-[0.8rem] font-bold">
-                {upload.isPending ? 'Uploading…' : form.image ? 'Change photo' : 'Add a photo'}
+                {uploadingImage ? 'Uploading…' : form.image ? 'Change photo' : 'Add a photo'}
               </span>
               <span className="block text-[0.66rem] text-[var(--ink-muted)]">
-                JPG, PNG or WEBP · max 8MB. Natural light works best.
+                JPG, PNG or WEBP · max 8MB. {digital ? 'Helps buyers see what is inside.' : 'Natural light works best.'}
               </span>
             </span>
           </button>
@@ -516,30 +682,32 @@ function CreateProductModal({ open, onClose }: { open: boolean; onClose: () => v
             type="file"
             accept="image/*"
             className="hidden"
-            onChange={async (event) => {
+            onChange={(event) => {
               const file = event.target.files?.[0];
-              if (!file) return;
-              try {
-                const result = await upload.mutateAsync(file);
-                set('image', result.url);
-              } catch (error) {
-                toast.error((error as Error).message);
-              }
+              event.target.value = '';
+              void handleImage(file);
             }}
           />
         </div>
 
-        <Field label="Item title" className="sm:col-span-2">
+        <Field label={digital ? 'Product title' : 'Item title'} className="sm:col-span-2">
           <input
             value={form.title}
             onChange={(event) => set('title', event.target.value)}
             className="field"
-            placeholder="iPhone 13, 128GB, excellent condition"
+            placeholder={
+              digital
+                ? 'Class 12 Physics notes (PDF, 120 pages)'
+                : 'iPhone 13, 128GB, excellent condition'
+            }
             maxLength={120}
           />
         </Field>
 
-        <Field label="Price in coins" hint={coins > 0 ? `Buyers pay ${coinsLabel(coins)} ≈ ${formatNpr(coins * 1.2)}` : '1 coin ≈ NPR 1.20'}>
+        <Field
+          label="Price in coins"
+          hint={coins > 0 ? `Buyers pay ${coinsLabel(coins)} ≈ ${formatNpr(coins * COIN_NPR_RATE)}` : '1 coin ≈ NPR 3.40'}
+        >
           <input
             type="number"
             min={1}
@@ -550,7 +718,10 @@ function CreateProductModal({ open, onClose }: { open: boolean; onClose: () => v
           />
         </Field>
 
-        <Field label="Stock" hint="How many identical items you have.">
+        <Field
+          label={digital ? 'Copies available' : 'Stock'}
+          hint={digital ? '999 works as unlimited copies for a digital file.' : 'How many identical items you have.'}
+        >
           <input
             type="number"
             min={1}
@@ -562,15 +733,25 @@ function CreateProductModal({ open, onClose }: { open: boolean; onClose: () => v
           />
         </Field>
 
-        <Field label="Location">
-          <input
-            value={form.location}
-            onChange={(event) => set('location', event.target.value)}
-            className="field"
-            placeholder="Kathmandu"
-            maxLength={80}
-          />
-        </Field>
+        {digital ? (
+          <div className="flex items-center gap-2 rounded-2xl bg-[#2f8b5e]/10 px-3 py-2.5 text-[0.7rem] leading-snug text-[#134b36] sm:col-span-2">
+            <ShieldCheck size={15} className="flex-none" />
+            <span>
+              Delivered instantly: buyers can download the file right after paying, and their coins stay in
+              escrow until they confirm receipt.
+            </span>
+          </div>
+        ) : (
+          <Field label="Location" className="sm:col-span-2">
+            <input
+              value={form.location}
+              onChange={(event) => set('location', event.target.value)}
+              className="field"
+              placeholder="Kathmandu"
+              maxLength={80}
+            />
+          </Field>
+        )}
 
         <Field label="Category">
           <select value={form.category} onChange={(event) => set('category', event.target.value)} className="field">
@@ -582,22 +763,36 @@ function CreateProductModal({ open, onClose }: { open: boolean; onClose: () => v
           </select>
         </Field>
 
-        <Field label="Condition">
-          <select value={form.condition} onChange={(event) => set('condition', event.target.value)} className="field">
-            {conditions.filter((item) => item !== 'All').map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {!digital && (
+          <Field label="Condition">
+            <select value={form.condition} onChange={(event) => set('condition', event.target.value)} className="field">
+              {conditions.filter((item) => item !== 'All').map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
 
-        <Field label="Description" className="sm:col-span-2" hint="Mention age, flaws, accessories and reason for selling.">
+        <Field
+          label="Description"
+          className="sm:col-span-2"
+          hint={
+            digital
+              ? 'Tell buyers exactly what is included, the file format and page count.'
+              : 'Mention age, flaws, accessories and reason for selling.'
+          }
+        >
           <textarea
             value={form.description}
             onChange={(event) => set('description', event.target.value)}
             className="field min-h-[110px] resize-none"
-            placeholder="Bought in 2023, battery health 89%, includes box and charger. Minor scratch on the back."
+            placeholder={
+              digital
+                ? 'Complete handwritten-style notes for Class 12 Physics, 120 pages, PDF format. Covers all chapters with solved numericals.'
+                : 'Bought in 2023, battery health 89%, includes box and charger. Minor scratch on the back.'
+            }
             maxLength={2000}
           />
         </Field>
@@ -647,7 +842,7 @@ function EditProductModal({ product, onClose }: { product: Product | null; onClo
       }
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Price in coins" hint={Number(priceCoins) > 0 ? `≈ ${formatNpr(Number(priceCoins) * 1.2)}` : undefined}>
+        <Field label="Price in coins" hint={Number(priceCoins) > 0 ? `≈ ${formatNpr(Number(priceCoins) * COIN_NPR_RATE)}` : undefined}>
           <input
             type="number"
             min={1}
@@ -656,7 +851,7 @@ function EditProductModal({ product, onClose }: { product: Product | null; onClo
             className="field"
           />
         </Field>
-        <Field label="Stock">
+        <Field label={product?.digital ? 'Copies available' : 'Stock'}>
           <input
             type="number"
             min={0}

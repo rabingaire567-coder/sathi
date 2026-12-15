@@ -14,12 +14,15 @@ import {
   Package,
   Plus,
   QrCode,
+  Radio,
   Search,
   Send,
+  Settings,
   ShieldBan,
   ShieldCheck,
   Sparkles,
   Store,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
@@ -47,6 +50,8 @@ import {
   useAdminMembers,
   useAdminMonetization,
   useAdminOverview,
+  useAdminLiveRooms,
+  useAdminPlatformSettings,
   useAdminProductReports,
   useAdminVerifications,
   useAdminWithdrawals,
@@ -64,6 +69,7 @@ type AdminTab =
   | 'agencies'
   | 'loaders'
   | 'moderation'
+  | 'live'
   | 'verification'
   | 'notify'
   | 'ledger';
@@ -108,8 +114,13 @@ function AdminConsole() {
   const pendingWithdrawals = (withdrawals.data?.withdrawals || []).filter((item) => item.status === 'pending');
   const pendingMonetization = (monetization.data?.applications || []).filter((item) => item.status === 'pending');
   const pendingLoaders = (loaders.data?.loaders || []).filter((item) => item.status === 'pending');
-  const pendingVerifications = verifications.data?.requests.length || 0;
-  const moderationCount = (reports.data?.reports.length || 0) + (disputes.data?.disputes.length || 0);
+  const pendingVerifications = (verifications.data?.requests || []).filter(
+    (item) => item.status === 'pending' || !item.status,
+  ).length;
+  const moderationCount =
+    (reports.data?.reports.length || 0) +
+    (disputes.data?.disputes.length || 0) +
+    (disputes.data?.gigDisputes?.length || 0);
 
   const reviewWithdrawal = async (id: string, status: 'approved' | 'rejected') => {
     if (!window.confirm(`${status === 'approved' ? 'Approve' : 'Reject'} this withdrawal?`)) return;
@@ -276,6 +287,7 @@ function AdminConsole() {
           { key: 'agencies', label: 'Agencies' },
           { key: 'loaders', label: 'Loaders', badge: pendingLoaders.length },
           { key: 'moderation', label: 'Moderation', badge: moderationCount },
+          { key: 'live', label: 'Live' },
           { key: 'verification', label: 'Verification', badge: pendingVerifications },
           { key: 'notify', label: 'Notify' },
           { key: 'ledger', label: 'Ledger' },
@@ -685,6 +697,8 @@ function AdminConsole() {
 
       {tab === 'moderation' && <ModerationPanel canManage />}
 
+      {tab === 'live' && <LiveControlPanel />}
+
       {tab === 'verification' && <VerificationPanel />}
 
       {tab === 'notify' && <NotifyPanel />}
@@ -824,7 +838,10 @@ function ModeratorConsole() {
   const reports = useAdminProductReports();
   const disputes = useAdminDisputes();
   const verifications = useAdminVerifications();
-  const moderationCount = (reports.data?.reports.length || 0) + (disputes.data?.disputes.length || 0);
+  const moderationCount =
+    (reports.data?.reports.length || 0) +
+    (disputes.data?.disputes.length || 0) +
+    (disputes.data?.gigDisputes?.length || 0);
 
   return (
     <div className="animate-fade-up">
@@ -843,7 +860,7 @@ function ModeratorConsole() {
         onChange={(value) => setTab(value)}
         items={[
           { key: 'moderation', label: 'Moderation', badge: moderationCount },
-          { key: 'verification', label: 'Verification', badge: verifications.data?.requests.length || 0 },
+          { key: 'verification', label: 'Verification', badge: (verifications.data?.requests || []).filter((item) => item.status === 'pending' || !item.status).length },
         ]}
       />
 
@@ -877,6 +894,24 @@ function ModerationPanel({ canManage = false }: { canManage?: boolean }) {
     try {
       await action.mutateAsync({ path: `/orders/${id}/resolve`, method: 'post', body: { action: decision } });
       toast.success(decision === 'refund' ? 'Buyer refunded.' : 'Escrow released to the seller.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const resolveGigDispute = async (id: string, decision: 'refund' | 'release') => {
+    if (
+      !window.confirm(
+        decision === 'refund'
+          ? 'Refund the buyer and close this freelancer dispute?'
+          : 'Release escrow coins to the freelancer?',
+      )
+    ) {
+      return;
+    }
+    try {
+      await action.mutateAsync({ path: `/admin/gig-disputes/${id}/resolve`, method: 'post', body: { action: decision } });
+      toast.success(decision === 'refund' ? 'Buyer refunded.' : 'Escrow released to the freelancer.');
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -992,6 +1027,59 @@ function ModerationPanel({ canManage = false }: { canManage?: boolean }) {
           ))}
         </div>
       </GlassCard>
+
+      <GlassCard className="p-3">
+        <h2 className="section-title mb-2 flex items-center gap-1.5 text-[1rem]">
+          <ShieldCheck size={15} /> Freelancer escrow disputes
+        </h2>
+        {!disputes.data?.gigDisputes?.length && (
+          <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No disputed freelancer orders.</p>
+        )}
+        <div className="space-y-2">
+          {(disputes.data?.gigDisputes || []).map((dispute) => (
+            <div key={dispute.id} className="rounded-xl bg-white/30 p-2.5">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[0.78rem] font-bold">{dispute.gigTitle || 'Gig order'}</p>
+                  <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                    buyer @{dispute.buyer.handle} · freelancer @{dispute.seller.handle} · {timeAgo(dispute.createdAt)}
+                  </p>
+                  {dispute.deliveryNote && (
+                    <p className="mt-1 rounded-lg bg-white/40 px-2 py-1 text-[0.66rem]">{dispute.deliveryNote}</p>
+                  )}
+                </div>
+                <span className="flex items-center gap-1 text-[0.72rem] font-extrabold text-[#0f6b46]">
+                  <Coins size={12} /> {dispute.coins.toLocaleString()}
+                </span>
+              </div>
+              {canManage ? (
+                <div className="mt-2 flex gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    className="px-2 py-1 text-[0.66rem]"
+                    onClick={() => resolveGigDispute(dispute.id, 'refund')}
+                  >
+                    <X size={12} /> Refund buyer
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="white"
+                    className="px-2 py-1 text-[0.66rem]"
+                    onClick={() => resolveGigDispute(dispute.id, 'release')}
+                  >
+                    <Check size={12} /> Release to freelancer
+                  </Button>
+                </div>
+              ) : (
+                <p className="mt-2 rounded-lg bg-white/35 px-2 py-1 text-[0.64rem] text-[var(--ink-muted)]">
+                  Admin decision required for escrow coins.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </GlassCard>
     </div>
   );
 }
@@ -1090,6 +1178,48 @@ function MembersAndRoles({ canManage }: { canManage: boolean }) {
     }
   };
 
+  const editContact = async (member: AdminMember) => {
+    const email = window.prompt(`Email for @${member.handle}`, member.email || '');
+    if (email === null) return;
+    const phone = window.prompt(`Phone number for @${member.handle}`, member.phone || '');
+    if (phone === null) return;
+    if (!email.trim()) {
+      toast.error('Email cannot be empty.');
+      return;
+    }
+    try {
+      await action.mutateAsync({
+        path: `/admin/members/${member.id}`,
+        body: { email: email.trim(), phone: phone.trim() },
+      });
+      toast.success(`Contact details updated for @${member.handle}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const toggleLive = async (member: AdminMember) => {
+    const next = !member.liveUnlocked;
+    if (
+      !window.confirm(
+        next
+          ? `Unlock Live for @${member.handle}? They can go live without a Rising Creator subscription.`
+          : `Lock Live for @${member.handle}?`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await action.mutateAsync({
+        path: `/admin/members/${member.id}/live-unlock`,
+        body: { unlocked: next },
+      });
+      toast.success(next ? `Live unlocked for @${member.handle}.` : `Live locked for @${member.handle}.`);
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
   return (
     <GlassCard className="p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1168,7 +1298,10 @@ function MembersAndRoles({ canManage }: { canManage: boolean }) {
                 </Link>
                 <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
                   @{member.handle}
+                  {member.email ? ` · ${member.email}` : ''}
+                  {member.phone ? ` · ${member.phone}` : ''}
                   {member.createdAt ? ` · joined ${formatDate(member.createdAt)}` : ''}
+                  {member.liveUnlocked ? ' · Live unlocked' : ''}
                   {member.restricted && member.restrictedReason ? ` · ${member.restrictedReason}` : ''}
                 </p>
               </div>
@@ -1176,6 +1309,31 @@ function MembersAndRoles({ canManage }: { canManage: boolean }) {
               <div className="flex flex-none items-center gap-1">
                 {canManage && member.id !== me?.id && (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => editContact(member)}
+                      disabled={action.isPending}
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-white/55 text-[var(--ink-soft)] hover:bg-white/80"
+                      aria-label={`Edit contact details for ${member.name}`}
+                      title="Edit email & phone"
+                    >
+                      <UserCog size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleLive(member)}
+                      disabled={action.isPending || member.role === 'admin'}
+                      className={cn(
+                        'flex h-7 w-7 items-center justify-center rounded-full',
+                        member.liveUnlocked
+                          ? 'bg-[#2f8b5e]/18 text-[#145538] hover:bg-[#2f8b5e]/28'
+                          : 'bg-white/55 text-[var(--ink-soft)] hover:bg-white/80',
+                      )}
+                      aria-label={member.liveUnlocked ? `Lock Live for ${member.name}` : `Unlock Live for ${member.name}`}
+                      title={member.liveUnlocked ? 'Lock Live' : 'Unlock Live'}
+                    >
+                      <Radio size={13} />
+                    </button>
                     <button
                       type="button"
                       onClick={() => notifyMember(member)}
@@ -1231,29 +1389,15 @@ function MembersAndRoles({ canManage }: { canManage: boolean }) {
   );
 }
 
-function VerificationPanel() {
-  const requests = useAdminVerifications();
+function LiveControlPanel() {
+  const rooms = useAdminLiveRooms();
   const action = useAdminAction();
 
-  const review = async (request: AdminVerificationRequest, decision: 'approve' | 'reject') => {
-    let note: string | undefined;
-    if (decision === 'reject') {
-      const input = window.prompt(
-        `Why is @${request.user.handle} not verified yet? (optional, shared with them)`,
-      );
-      if (input === null) return;
-      note = input.trim() || undefined;
-    } else if (!window.confirm(`Verify @${request.user.handle}?`)) {
-      return;
-    }
-
+  const endRoom = async (id: string, hostName: string) => {
+    if (!window.confirm(`End the live broadcast by ${hostName}?`)) return;
     try {
-      await action.mutateAsync({
-        path: `/admin/verifications/${request.userId}`,
-        method: 'post',
-        body: { action: decision, note },
-      });
-      toast.success(decision === 'approve' ? 'Member verified.' : 'Verification request declined.');
+      await action.mutateAsync({ path: `/admin/live-rooms/${id}/end`, method: 'post' });
+      toast.success('Live broadcast ended.');
     } catch (error) {
       toast.error((error as Error).message);
     }
@@ -1265,30 +1409,288 @@ function VerificationPanel() {
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 className="section-title flex items-center gap-1.5 text-[1rem]">
-              <BadgeCheck size={15} /> Verification requests
+              <Radio size={15} /> Live broadcasts
             </h2>
             <p className="mt-0.5 text-[0.66rem] text-[var(--ink-muted)]">
-              Members asking for a blue check. Approving grants it immediately.
+              Monitor active lives and end any broadcast instantly. Unlock or lock a member's Live access from
+              Moderation → Members & roles (radio icon).
+            </p>
+          </div>
+          <span className="flex-none rounded-full bg-[#d94c4c]/12 px-2 py-1 text-[0.62rem] font-extrabold text-[#8f2020]">
+            {(rooms.data?.rooms || []).filter((room) => room.status === 'live').length} live
+          </span>
+        </div>
+        {rooms.isLoading && <PageLoader label="Loading live rooms" />}
+        {!rooms.isLoading && !(rooms.data?.rooms || []).length && (
+          <p className="py-4 text-center text-xs text-[var(--ink-muted)]">No live broadcasts yet.</p>
+        )}
+        <div className="mt-2 space-y-2">
+          {(rooms.data?.rooms || []).map((room) => (
+            <div key={room.id} className="flex items-center gap-2 rounded-xl bg-white/35 p-2.5">
+              <Avatar src={room.host.avatar} name={room.host.name} size="sm" verified={room.host.verified} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[0.78rem] font-bold">{room.title}</p>
+                <p className="truncate text-[0.62rem] text-[var(--ink-muted)]">
+                  @{room.host.handle}
+                  {room.host.email ? ` · ${room.host.email}` : ''} · started {timeAgo(room.startedAt)}
+                  {room.status === 'live' ? ` · ${room.viewerCount} watching` : ''}
+                </p>
+              </div>
+              {room.status === 'live' ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  className="flex-none px-2 py-1 text-[0.66rem]"
+                  disabled={action.isPending}
+                  onClick={() => endRoom(room.id, room.host.name)}
+                >
+                  End live
+                </Button>
+              ) : (
+                <span className="status-pill flex-none capitalize">{room.status}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+function PlatformSettingsCard() {
+  const settings = useAdminPlatformSettings();
+  const action = useAdminAction();
+  const upload = useUpload();
+  const [form, setForm] = useState({
+    supportHours: '',
+    supportPhone: '',
+    supportEmail: '',
+    esewaId: '',
+    verificationQr: '',
+    verificationNote: '',
+  });
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (loaded || !settings.data) return;
+    setForm({
+      supportHours: settings.data.supportHours || '',
+      supportPhone: settings.data.supportPhone || '',
+      supportEmail: settings.data.supportEmail || '',
+      esewaId: settings.data.esewaId || '',
+      verificationQr: settings.data.verificationQr || '',
+      verificationNote: settings.data.verificationNote || '',
+    });
+    setLoaded(true);
+  }, [loaded, settings.data]);
+
+  const setField = (key: keyof typeof form, value: string) =>
+    setForm((current) => ({ ...current, [key]: value }));
+
+  const save = async () => {
+    try {
+      await action.mutateAsync({
+        path: '/admin/platform-settings',
+        body: {
+          supportHours: form.supportHours.trim(),
+          supportPhone: form.supportPhone.trim(),
+          supportEmail: form.supportEmail.trim(),
+          esewaId: form.esewaId.trim(),
+          verificationQr: form.verificationQr,
+          verificationNote: form.verificationNote.trim(),
+        },
+      });
+      toast.success('Support hours and verification payment settings saved.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  const uploadQr = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose a QR image (JPG, PNG or WEBP).');
+      return;
+    }
+    try {
+      const saved = await upload.mutateAsync(file);
+      setField('verificationQr', saved.url);
+      toast.success('eSewa QR uploaded. Press Save to publish.');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <GlassCard className="p-3">
+      <h2 className="section-title mb-1 flex items-center gap-1.5 text-[1rem]">
+        <Settings size={15} /> Support hours & verification payment
+      </h2>
+      <p className="mb-2 text-[0.66rem] text-[var(--ink-muted)]">
+        Shown on the Help page and on the Blue check verification page. eSewa QR is used for the paid blue check
+        (Monthly 100 coins / NPR 340, Annual 1,100 coins / NPR 3,740).
+      </p>
+      {settings.isLoading && <PageLoader label="Loading settings" />}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="Support hours">
+          <input
+            className="field"
+            value={form.supportHours}
+            onChange={(event) => setField('supportHours', event.target.value)}
+            placeholder="Sunday–Friday, 9:00 AM – 6:00 PM (NPT)"
+            maxLength={120}
+          />
+        </Field>
+        <Field label="Support phone">
+          <input
+            className="field"
+            value={form.supportPhone}
+            onChange={(event) => setField('supportPhone', event.target.value)}
+            placeholder="98XXXXXXXX"
+            maxLength={40}
+          />
+        </Field>
+        <Field label="Support email">
+          <input
+            className="field"
+            value={form.supportEmail}
+            onChange={(event) => setField('supportEmail', event.target.value)}
+            placeholder="support@sathi.app"
+            maxLength={120}
+          />
+        </Field>
+        <Field label="eSewa ID (for paid verification)">
+          <input
+            className="field"
+            value={form.esewaId}
+            onChange={(event) => setField('esewaId', event.target.value)}
+            placeholder="98XXXXXXXX"
+            maxLength={80}
+          />
+        </Field>
+      </div>
+      <div className="mt-2 flex items-center gap-3">
+        {form.verificationQr ? (
+          <img
+            src={mediaUrl(form.verificationQr)}
+            alt="Verification eSewa QR"
+            className="h-24 w-24 flex-none rounded-xl border border-white/70 bg-white object-contain p-1"
+          />
+        ) : (
+          <span className="flex h-24 w-24 flex-none items-center justify-center rounded-xl border border-dashed border-white/70 bg-white/30">
+            <QrCode size={26} className="text-[var(--ink-muted)]" />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <label className="btn btn-soft cursor-pointer px-3 py-2 text-[0.72rem]">
+            <ImagePlus size={14} /> {form.verificationQr ? 'Replace eSewa QR' : 'Upload eSewa QR'}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(event) => {
+                void uploadQr(event.target.files?.[0]);
+                event.target.value = '';
+              }}
+            />
+          </label>
+          {form.verificationQr && (
+            <button
+              type="button"
+              onClick={() => setField('verificationQr', '')}
+              className="mt-1.5 block text-[0.64rem] font-bold text-[#8f2020] underline"
+            >
+              Remove QR
+            </button>
+          )}
+          <Field label="Note shown on the verification page" className="mt-2">
+            <input
+              className="field"
+              value={form.verificationNote}
+              onChange={(event) => setField('verificationNote', event.target.value)}
+              placeholder="Scan the eSewa QR, pay the verification fee, then upload the screenshot."
+              maxLength={300}
+            />
+          </Field>
+        </div>
+      </div>
+      <Button full className="mt-2" loading={action.isPending} onClick={() => void save()}>
+        Save settings
+      </Button>
+    </GlassCard>
+  );
+}
+
+function VerificationPanel() {
+  const requests = useAdminVerifications();
+  const action = useAdminAction();
+
+  const rows = requests.data?.requests || [];
+  const pending = rows.filter((item) => item.status === 'pending' || !item.status);
+  const history = rows.filter((item) => item.status && item.status !== 'pending');
+
+  const review = async (request: AdminVerificationRequest, decision: 'approve' | 'reject') => {
+    let note: string | undefined;
+    if (decision === 'reject') {
+      const input = window.prompt(
+        `Why is @${request.user.handle}'s verification not approved? (shown to them, optional — ${request.coins} coins are refunded automatically)`,
+      );
+      if (input === null) return;
+      note = input.trim() || undefined;
+    } else if (
+      !window.confirm(
+        `Approve ${request.planLabel || request.plan} verification for @${request.user.handle}? The blue check activates for the paid plan period.`,
+      )
+    ) {
+      return;
+    }
+
+    try {
+      await action.mutateAsync({
+        path: `/admin/verifications/${request.id}`,
+        method: 'post',
+        body: { action: decision, note },
+      });
+      toast.success(
+        decision === 'approve'
+          ? 'Member verified. Blue check activated.'
+          : `Request rejected. ${request.coins.toLocaleString()} coins refunded.`,
+      );
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-3">
+      <GlassCard className="p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="section-title flex items-center gap-1.5 text-[1rem]">
+              <BadgeCheck size={15} /> Paid verification queue
+            </h2>
+            <p className="mt-0.5 text-[0.66rem] text-[var(--ink-muted)]">
+              Monthly: 100 coins · Annual: 1,100 coins. Check the eSewa proof and citizenship card before approving.
             </p>
           </div>
           <span className="flex-none rounded-full bg-[#e8bd58]/25 px-2 py-1 text-[0.62rem] font-extrabold text-[#8a5a00]">
-            {requests.data?.requests.length || 0} pending
+            {pending.length} pending
           </span>
         </div>
 
         {requests.isLoading && <PageLoader label="Loading verification requests" />}
 
-        {!requests.isLoading && !requests.data?.requests.length && (
+        {!requests.isLoading && !pending.length && (
           <EmptyState
             icon={<BadgeCheck size={22} />}
             title="No pending verification requests"
-            description="When a member requests a blue check, it appears here for review."
+            description="When a member pays with coins and uploads their eSewa proof and citizenship card, it appears here."
           />
         )}
 
         <div className="mt-3 space-y-2">
-          {requests.data?.requests.map((request) => (
-            <div key={request.userId} className="rounded-xl bg-white/35 p-2.5">
+          {pending.map((request) => (
+            <div key={request.id} className="rounded-xl bg-white/35 p-2.5">
               <div className="flex items-start gap-2.5">
                 <Avatar
                   src={request.user.avatar}
@@ -1304,21 +1706,56 @@ function VerificationPanel() {
                     {request.user.name}
                   </Link>
                   <p className="truncate text-[0.64rem] text-[var(--ink-muted)]">
-                    @{request.user.handle} · joined {formatDate(request.user.createdAt)}
+                    @{request.user.handle}
+                    {request.user.email ? ` · ${request.user.email}` : ''}
+                    {request.user.phone ? ` · ${request.user.phone}` : ''}
                   </p>
-                  <p className="mt-0.5 flex items-center gap-1 text-[0.62rem] text-[var(--ink-muted)]">
-                    <Clock size={10} /> Requested {timeAgo(request.requestedAt)}
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.64rem] text-[var(--ink-soft)]">
+                    <span className="rounded-full bg-[#3a7bd5]/12 px-1.5 py-0.5 font-extrabold text-[#2a5fa8]">
+                      {request.planLabel || request.plan} plan · {request.coins.toLocaleString()} coins
+                    </span>
+                    <span>eSewa ref: {request.paymentRef || '—'}</span>
+                    <span className="flex items-center gap-1">
+                      <Clock size={10} /> {timeAgo(request.createdAt || request.requestedAt)}
+                    </span>
                   </p>
-                  {request.user.bio && (
-                    <p className="mt-1 line-clamp-2 text-[0.68rem] leading-snug text-[var(--ink-soft)]">
-                      {request.user.bio}
-                    </p>
+                  {request.note && (
+                    <p className="mt-1 rounded-lg bg-white/45 px-2 py-1 text-[0.66rem]">{request.note}</p>
                   )}
-                  <p className="mt-0.5 text-[0.6rem] text-[var(--ink-muted)]">
-                    {request.user.followersCount.toLocaleString()} followers · {request.user.postsCount.toLocaleString()} posts
-                  </p>
                 </div>
                 <span className="status-pill status-pending flex-none">Pending</span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <a
+                  href={mediaUrl(request.paymentProof)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="overflow-hidden rounded-lg border border-white/70 bg-white/60"
+                >
+                  <img
+                    src={mediaUrl(request.paymentProof)}
+                    alt="eSewa payment proof"
+                    className="h-24 w-full object-cover"
+                  />
+                  <p className="px-1.5 py-1 text-center text-[0.6rem] font-bold text-[var(--ink-muted)]">
+                    eSewa payment proof
+                  </p>
+                </a>
+                <a
+                  href={mediaUrl(request.citizenshipImage)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="overflow-hidden rounded-lg border border-white/70 bg-white/60"
+                >
+                  <img
+                    src={mediaUrl(request.citizenshipImage)}
+                    alt="Citizenship card"
+                    className="h-24 w-full object-cover"
+                  />
+                  <p className="px-1.5 py-1 text-center text-[0.6rem] font-bold text-[var(--ink-muted)]">
+                    Citizenship card
+                  </p>
+                </a>
               </div>
               <div className="mt-2 flex gap-1.5">
                 <Button
@@ -1327,7 +1764,7 @@ function VerificationPanel() {
                   loading={action.isPending}
                   onClick={() => review(request, 'approve')}
                 >
-                  <Check size={13} /> Approve
+                  <Check size={13} /> Approve & activate
                 </Button>
                 <Button
                   size="sm"
@@ -1336,7 +1773,7 @@ function VerificationPanel() {
                   loading={action.isPending}
                   onClick={() => review(request, 'reject')}
                 >
-                  <X size={13} /> Reject
+                  <X size={13} /> Reject & refund
                 </Button>
               </div>
             </div>
@@ -1344,14 +1781,31 @@ function VerificationPanel() {
         </div>
       </GlassCard>
 
-      <GlassCard className="p-3">
-        <h2 className="section-title mb-1.5 text-[0.95rem]">How this works</h2>
-        <p className="text-[0.68rem] leading-relaxed text-[var(--ink-soft)]">
-          Members request verification from their profile. Every admin and moderator sees the request here and
-          in notifications. Approving adds the blue check and tells the member; rejecting sends your note back
-          so they know what to improve.
-        </p>
-      </GlassCard>
+      {history.length > 0 && (
+        <GlassCard className="p-3">
+          <h2 className="section-title mb-2 text-[0.95rem]">Recent decisions</h2>
+          <div className="space-y-1.5">
+            {history.slice(0, 30).map((item) => (
+              <div key={item.id} className="flex items-center gap-2 rounded-xl bg-white/30 px-2.5 py-2">
+                <Avatar src={item.user.avatar} name={item.user.name} size="sm" verified={item.user.verified} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[0.74rem] font-bold">
+                    {item.user.name} <span className="font-normal text-[var(--ink-muted)]">@{item.user.handle}</span>
+                  </p>
+                  <p className="truncate text-[0.6rem] text-[var(--ink-muted)]">
+                    {item.planLabel || item.plan} · {item.coins.toLocaleString()} coins · {formatDate(item.createdAt)}
+                    {item.reviewedBy ? ` · by @${item.reviewedBy.handle}` : ''}
+                    {item.decisionNote ? ` · ${item.decisionNote}` : ''}
+                  </p>
+                </div>
+                <span className={cn('status-pill flex-none capitalize', statusClass(item.status))}>{item.status}</span>
+              </div>
+            ))}
+          </div>
+        </GlassCard>
+      )}
+
+      <PlatformSettingsCard />
     </div>
   );
 }

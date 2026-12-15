@@ -45,6 +45,11 @@ import type {
   Withdrawal,
   CoinSale,
   CoinsConfig,
+  LiveJoinInfo,
+  LiveRoomSummary,
+  GigOrder,
+  VerificationData,
+  AdminLiveRoom,
 } from './types';
 
 export const qk = {
@@ -112,6 +117,13 @@ export const qk = {
   adminVerifications: ['admin-verifications'] as const,
   adminGifts: ['admin-gifts'] as const,
   coinTransfers: ['coin-transfers'] as const,
+  liveRooms: ['live-rooms'] as const,
+  liveRoom: (id: string) => ['live-room', id] as const,
+  liveEligibility: ['live-eligibility'] as const,
+  adminLiveRooms: ['admin-live-rooms'] as const,
+  verification: ['verification'] as const,
+  gigOrders: ['gig-orders'] as const,
+  gigOrder: (id: string) => ['gig-order', id] as const,
 };
 
 /* ── Session ─────────────────────────────────────────────────────────── */
@@ -130,8 +142,9 @@ export function useUpdateProfile() {
   const queryClient = useQueryClient();
   const setUser = useAuthStore((state) => state.setUser);
   return useMutation({
-    mutationFn: (body: Partial<Pick<User, 'name' | 'handle' | 'bio' | 'links' | 'avatar' | 'district'>>) =>
-      api.patch<{ user: User }>('/auth/me', body),
+    mutationFn: (
+      body: Partial<Pick<User, 'name' | 'handle' | 'bio' | 'links' | 'avatar' | 'cover' | 'phone' | 'district'>>,
+    ) => api.patch<{ user: User }>('/auth/me', body),
     onSuccess: ({ user }) => {
       setUser(user);
       queryClient.invalidateQueries({ queryKey: qk.me });
@@ -342,11 +355,23 @@ export function useMessages(id?: string) {
   });
 }
 
+export type SendMessageInput =
+  | string
+  | {
+      content?: string;
+      kind?: 'text' | 'image' | 'voice';
+      mediaUrl?: string;
+      mediaMime?: string;
+      duration?: number;
+    };
+
 export function useSendMessage(conversationId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (content: string) =>
-      api.post<{ message: ChatMessage }>(`/conversations/${conversationId}/messages`, { content }),
+    mutationFn: (input: SendMessageInput) => {
+      const body = typeof input === 'string' ? { content: input, kind: 'text' } : input;
+      return api.post<{ message: ChatMessage }>(`/conversations/${conversationId}/messages`, body);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.messages(conversationId) });
       queryClient.invalidateQueries({ queryKey: qk.conversations });
@@ -792,7 +817,9 @@ export function useProduct(id?: string) {
   return useQuery({
     queryKey: qk.product(id || ''),
     queryFn: () =>
-      api.get<{ product: Product; ordersCount: number; similar: Product[] }>(`/products/${id}`),
+      api.get<{ product: Product; purchased: boolean; ordersCount: number; similar: Product[] }>(
+        `/products/${id}`,
+      ),
     enabled: Boolean(id),
   });
 }
@@ -1410,9 +1437,53 @@ export function useLoaderSettlements(enabled = true) {
   });
 }
 
-export function useRequestVerification() {
+export function useVerification() {
+  return useQuery({
+    queryKey: qk.verification,
+    queryFn: () => api.get<VerificationData>('/verification/status'),
+  });
+}
+
+export function useSubmitVerification() {
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<{ ok: boolean; message: string }>('/verification/request'),
+    mutationFn: (body: {
+      plan: 'monthly' | 'annual';
+      paymentRef: string;
+      paymentProof: string;
+      citizenshipImage: string;
+      note?: string;
+    }) =>
+      api.post<{ request: VerificationData['requests'][number]; coins: number }>(
+        '/verification/request',
+        body,
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.verification });
+      queryClient.invalidateQueries({ queryKey: qk.me });
+      queryClient.invalidateQueries({ queryKey: qk.wallet });
+    },
+  });
+}
+
+export function useDeactivateAccount() {
+  const clear = useAuthStore((state) => state.logout);
+  return useMutation({
+    mutationFn: (password: string) =>
+      api.post<{ ok: boolean; message: string }>('/auth/me/deactivate', { password }),
+    onSuccess: () => clear(),
+  });
+}
+
+export function useDeleteAccount() {
+  const clear = useAuthStore((state) => state.logout);
+  return useMutation({
+    mutationFn: ({ password, reason }: { password: string; reason?: string }) =>
+      api.post<{ ok: boolean; message: string; scheduledFor: string }>('/auth/me/delete', {
+        password,
+        reason,
+      }),
+    onSuccess: () => clear(),
   });
 }
 
@@ -1596,7 +1667,22 @@ export function useAdminProductReports(status = 'open') {
 export function useAdminDisputes() {
   return useQuery({
     queryKey: qk.adminDisputes,
-    queryFn: () => api.get<{ disputes: AdminDispute[] }>('/admin/disputes'),
+    queryFn: () =>
+      api.get<{
+        disputes: AdminDispute[];
+        gigDisputes?: {
+          id: string;
+          status: string;
+          coins: number;
+          note: string;
+          deliveryNote: string;
+          gigTitle: string;
+          createdAt: string;
+          deliveredAt?: string | null;
+          buyer: { id: string; name: string; handle: string };
+          seller: { id: string; name: string; handle: string };
+        }[];
+      }>('/admin/disputes'),
   });
 }
 
@@ -1668,5 +1754,137 @@ export function useWalletTransactions() {
   return useQuery({
     queryKey: ['wallet-transactions'],
     queryFn: () => api.get<{ transactions: WalletTransaction[] }>('/wallet/transactions'),
+  });
+}
+
+/* ── Live ────────────────────────────────────────────────────────────── */
+
+export function useLiveRooms() {
+  return useQuery({
+    queryKey: qk.liveRooms,
+    queryFn: () => api.get<{ rooms: LiveRoomSummary[]; livekitConfigured: boolean }>('/live/rooms'),
+    refetchInterval: 15_000,
+  });
+}
+
+export function useLiveRoom(id: string) {
+  return useQuery({
+    queryKey: qk.liveRoom(id),
+    queryFn: () => api.get<{ room: LiveRoomSummary; livekitConfigured: boolean }>(`/live/rooms/${id}`),
+    refetchInterval: 20_000,
+    retry: 0,
+  });
+}
+
+export function useStartLive() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (title: string) =>
+      api.post<{ room: LiveRoomSummary } & LiveJoinInfo>('/live/rooms', { title }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.liveRooms });
+    },
+  });
+}
+
+export function useJoinLive() {
+  return useMutation({
+    mutationFn: (id: string) => api.post<LiveJoinInfo>(`/live/rooms/${id}/join`),
+  });
+}
+
+export interface AdminPlatformSettings {
+  supportHours: string;
+  supportPhone: string;
+  supportEmail: string;
+  esewaId: string;
+  verificationQr: string;
+  verificationNote: string;
+}
+
+export function useAdminPlatformSettings() {
+  return useQuery({
+    queryKey: ['admin-platform-settings'],
+    queryFn: () => api.get<AdminPlatformSettings>('/admin/platform-settings'),
+  });
+}
+
+export function useAdminLiveRooms() {
+  return useQuery({
+    queryKey: qk.adminLiveRooms,
+    queryFn: () => api.get<{ rooms: AdminLiveRoom[] }>('/admin/live-rooms'),
+    refetchInterval: 15_000,
+  });
+}
+
+export function useLiveEligibility() {
+  return useQuery({
+    queryKey: qk.liveEligibility,
+    queryFn: () =>
+      api.get<{
+        allowed: boolean;
+        tier: string;
+        tierName: string;
+        liveUnlocked: boolean;
+        reason: string;
+        livekitConfigured: boolean;
+      }>('/live/eligibility'),
+  });
+}
+
+export function useGigOrders() {
+  return useQuery({
+    queryKey: qk.gigOrders,
+    queryFn: () => api.get<{ purchases: GigOrder[]; sales: GigOrder[] }>('/gig-orders'),
+  });
+}
+
+export function useGigOrderAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      action,
+      body,
+    }: {
+      id: string;
+      action: 'deliver' | 'complete' | 'cancel' | 'dispute';
+      body?: Record<string, unknown>;
+    }) => api.post<{ order?: GigOrder; releasedCoins?: number; refundedCoins?: number }>(`/gig-orders/${id}/${action}`, body || {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.gigOrders });
+      queryClient.invalidateQueries({ queryKey: qk.me });
+      queryClient.invalidateQueries({ queryKey: qk.wallet });
+      queryClient.invalidateQueries({ queryKey: qk.coinTransactions });
+      queryClient.invalidateQueries({ queryKey: qk.freelancerMe });
+    },
+  });
+}
+
+export function useCreateGigOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ gigId, note }: { gigId: string; note?: string }) =>
+      api.post<{ order: GigOrder; balance: number; message?: string }>(`/gigs/${gigId}/orders`, {
+        note: note || '',
+        idempotencyKey: `gig-${gigId}-${Date.now()}`,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.gigOrders });
+      queryClient.invalidateQueries({ queryKey: qk.me });
+      queryClient.invalidateQueries({ queryKey: qk.wallet });
+      queryClient.invalidateQueries({ queryKey: qk.coinTransactions });
+    },
+  });
+}
+
+export function useEndLive() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean }>(`/live/rooms/${id}/end`),
+    onSuccess: (_data, id) => {
+      queryClient.invalidateQueries({ queryKey: qk.liveRooms });
+      queryClient.invalidateQueries({ queryKey: qk.liveRoom(id) });
+    },
   });
 }

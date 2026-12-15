@@ -6,7 +6,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/test-wallet.ps1
 #
 # Creates two temporary members, credits one with test coins, then deletes
-# both accounts at the end. Demo accounts are never charged.
+# both accounts at the end. Starter accounts are never charged.
 
 param(
   [string]$BaseUrl = 'http://localhost:4000/api'
@@ -106,7 +106,7 @@ try {
   throw
 }
 
-$admin = Login 'admin@sathi.app' 'Admin@123'
+$admin = Login $env:SATHI_ADMIN_EMAIL $env:SATHI_ADMIN_PASSWORD
 $adminHeaders = @{ Authorization = "Bearer $($admin.token)" }
 Pass 'admin login' $admin.user.handle
 

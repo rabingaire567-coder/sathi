@@ -45,7 +45,7 @@ Added:
 - `server/src/routes/coins.ts` — buyer and loader endpoints
 - Admin loader management in `server/src/routes/admin.ts`
 - Bank/wallet withdrawals in `wallet.ts`
-- Seeded demo loader: Rabin, code `RABIN01`, 5,000 coins stock
+- Seeded loader account with starter stock for local testing
 - `scripts/test-money-loader.ps1`
 
 Verified live:

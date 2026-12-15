@@ -21,6 +21,13 @@ model User {
   verifiedUntil       DateTime?
   role                String   @default("user")
   district            String?
+  phone               String?
+  cover               String?
+  verificationSubmittedAt DateTime?
+  deactivatedAt       DateTime?
+  deletionScheduledAt DateTime?
+  deletionReason      String?
+  liveUnlocked        Boolean  @default(false)
   privacy             String   @default("public")
   whoCanFollow        String   @default("everyone")
   whoCanMessage       String   @default("everyone")
@@ -86,6 +93,10 @@ model User {
   adminAuditsMade   AdminAudit[]             @relation("adminAuditActor")
   adminAuditsReceived AdminAudit[]           @relation("adminAuditTarget")
   monetizationApplications MonetizationApplication[]
+  verificationRequests VerificationRequest[] @relation("verificationApplicant")
+  verificationReviews  VerificationRequest[] @relation("verificationReviewer")
+  gigOrdersBought     GigOrder[]               @relation("gigOrderBuyer")
+  gigOrdersSold       GigOrder[]               @relation("gigOrderSeller")
   blocksMade        Block[]                  @relation("blocker")
   blocksReceived    Block[]                  @relation("blocked")
   loaderProfile     LoaderProfile?
@@ -93,6 +104,7 @@ model User {
   coinSalesMade     CoinSale[]               @relation("coinSaleLoader")
   coinSalesBought   CoinSale[]               @relation("coinSaleBuyer")
   loaderSettlements LoaderSettlement[]
+  liveRooms         LiveRoom[]
 }
 
 model Follow {
@@ -237,7 +249,11 @@ model Message {
   id             String   @id @default(cuid())
   conversationId String
   senderId       String
-  content        String
+  content        String   @default("")
+  kind           String   @default("text")
+  mediaUrl       String?
+  mediaMime      String?
+  duration       Float?
   readAt         DateTime?
   createdAt      DateTime @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -302,6 +318,7 @@ model Gig {
   title        String
   description  String   @default("")
   price        Float
+  priceCoins   Int      @default(0)
   deliveryDays Int      @default(3)
   skills       String   @default("")
   media        String?
@@ -312,9 +329,40 @@ model Gig {
   updatedAt    DateTime @default(now()) @updatedAt
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   inquiries    GigInquiry[]
+  orders       GigOrder[]
 
   @@index([status, createdAt])
   @@index([userId, createdAt])
+}
+
+/// A coin-funded freelancing order. Coins are held in escrow when the buyer
+/// places the order and released to the freelancer when the work is accepted.
+model GigOrder {
+  id             String    @id @default(cuid())
+  gigId          String
+  buyerId        String
+  sellerId       String
+  coins          Int
+  feeCoins       Int       @default(0)
+  sellerCoins    Int       @default(0)
+  status         String    @default("in_progress")
+  note           String    @default("")
+  deliveryNote   String    @default("")
+  idempotencyKey String?
+  deliveredAt    DateTime?
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+  refundedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  gig            Gig       @relation(fields: [gigId], references: [id], onDelete: Cascade)
+  buyer          User      @relation("gigOrderBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  seller         User      @relation("gigOrderSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@unique([buyerId, idempotencyKey])
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([gigId, status])
 }
 
 model GigInquiry {
@@ -399,6 +447,11 @@ model Product {
   category    String   @default("Other")
   image       String?
   condition   String   @default("Used")
+  digital     Boolean  @default(false)
+  fileUrl     String?
+  fileName    String?
+  fileSize    Int?
+  fileMime    String?
   location    String?
   status      String   @default("active")
   viewsCount  Int      @default(0)
@@ -586,8 +639,8 @@ model LoaderProfile {
   businessName  String
   phone         String
   area          String   @default("")
-  wholesaleRate Float    @default(100)
-  retailRate    Float    @default(120)
+  wholesaleRate Float    @default(320)
+  retailRate    Float    @default(340)
   stockCoins    Int      @default(0)
   soldCoins     Int      @default(0)
   earnedNpr     Float    @default(0)
@@ -673,6 +726,31 @@ model MonetizationApplication {
   reviewedBy   User?     @relation("monetizationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 }
 
+/// Paid blue-check subscription. Paying in coins opens a review after the
+/// member uploads their eSewa payment proof and citizenship card.
+model VerificationRequest {
+  id               String    @id @default(cuid())
+  userId           String
+  plan             String    @default("monthly")
+  coins            Int
+  paymentRef       String    @default("")
+  paymentProof     String
+  citizenshipImage String
+  note             String    @default("")
+  status           String    @default("pending")
+  decisionNote     String    @default("")
+  reviewedById     String?
+  reviewedAt       DateTime?
+  expiresAt        DateTime?
+  refundedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation("verificationApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy       User?     @relation("verificationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
 model Block {
   id        String   @id @default(cuid())
   blockerId String
@@ -716,3 +794,22 @@ model MediaChunk {
 
   @@unique([mediaId, index])
 }
+
+/// One live broadcast. The video itself flows through LiveKit; this row keeps
+/// the title, host and lifetime so the app can list past and current rooms.
+model LiveRoom {
+  id          String    @id @default(cuid())
+  hostId      String
+  title       String
+  status      String    @default("live")
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+  peakViewers Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  host        User      @relation(fields: [hostId], references: [id], onDelete: Cascade)
+
+  @@index([status, startedAt])
+  @@index([hostId, status])
+}
+

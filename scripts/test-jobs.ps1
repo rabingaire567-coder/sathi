@@ -4,7 +4,7 @@
 # Run from the repository root:
 #   powershell -ExecutionPolicy Bypass -File scripts/test-jobs.ps1
 #
-# Uses the demo accounts rabin@sathi.app, sita@sathi.app and admin@sathi.app.
+# Uses test accounts supplied through SATHI_* environment variables.
 # Every job, gig, inquiry, message and notification it creates is removed at
 # the end.
 
@@ -65,9 +65,9 @@ try {
   throw
 }
 
-$rabin = Login 'rabin@sathi.app' 'Sathi@123'
-$sita = Login 'sita@sathi.app' 'Sathi@123'
-$admin = Login 'admin@sathi.app' 'Admin@123'
+$rabin = Login $env:SATHI_CREATOR_EMAIL $env:SATHI_CREATOR_PASSWORD
+$sita = Login $env:SATHI_MEMBER_EMAIL $env:SATHI_MEMBER_PASSWORD
+$admin = Login $env:SATHI_ADMIN_EMAIL $env:SATHI_ADMIN_PASSWORD
 $rabinHeaders = @{ Authorization = "Bearer $($rabin.token)" }
 $sitaHeaders = @{ Authorization = "Bearer $($sita.token)" }
 $adminHeaders = @{ Authorization = "Bearer $($admin.token)" }

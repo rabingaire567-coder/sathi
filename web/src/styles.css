@@ -909,3 +909,45 @@ select.field {
     scroll-behavior: auto !important;
   }
 }
+
+/* Video timeline scrubber (post / feed inline player) */
+.video-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  border-radius: 999px;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 100% 4px;
+  background-position: center;
+  outline: none;
+}
+.video-scrubber::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: transparent;
+}
+.video-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -5px;
+  height: 14px;
+  width: 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid rgba(11, 35, 24, 0.28);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+.video-scrubber::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: transparent;
+}
+.video-scrubber::-moz-range-thumb {
+  height: 12px;
+  width: 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid rgba(11, 35, 24, 0.28);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}

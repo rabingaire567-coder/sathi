@@ -596,7 +596,7 @@ export default function MoneyLoader() {
                   value={buyer}
                   onChange={(event) => setBuyer(event.target.value)}
                   className="field"
-                  placeholder="@sita or sita@sathi.app"
+                  placeholder="@sita or name@example.com"
                 />
               </Field>
               <div className="grid grid-cols-2 gap-2">

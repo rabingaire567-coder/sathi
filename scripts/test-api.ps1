@@ -6,14 +6,14 @@
 # Test another account or server:
 #   powershell -ExecutionPolicy Bypass -File scripts/test-api.ps1 `
 #     -BaseUrl http://localhost:4000/api `
-#     -Email admin@sathi.app -Password Admin@123
+#     -Email $env:SATHI_ADMIN_EMAIL -Password $env:SATHI_ADMIN_PASSWORD
 #
 # Add -CreatePost to publish a real test post.
 
 param(
   [string]$BaseUrl = 'http://localhost:4000/api',
-  [string]$Email = 'rabin@sathi.app',
-  [string]$Password = 'Sathi@123',
+  [string]$Email = $env:SATHI_TEST_EMAIL,
+  [string]$Password = $env:SATHI_TEST_PASSWORD,
   [switch]$CreatePost
 )
 

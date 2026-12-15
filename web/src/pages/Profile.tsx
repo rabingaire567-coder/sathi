@@ -130,8 +130,19 @@ export default function Profile() {
   return (
     <div className="animate-fade-up">
       <div className="glass card overflow-hidden p-0">
-        <div className="relative h-36 bg-[linear-gradient(135deg,#4b9a70,#1f6b4a_45%,#0b3d2a)] sm:h-44">
-          <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(circle_at_18%_30%,#ffd27d_0,transparent_32%),radial-gradient(circle_at_82%_70%,#ff8f6b_0,transparent_28%),radial-gradient(circle_at_50%_120%,#9be7bd_0,transparent_45%)]" />
+        <div className="relative h-36 overflow-hidden bg-[linear-gradient(135deg,#4b9a70,#1f6b4a_45%,#0b3d2a)] sm:h-44">
+          {user.cover ? (
+            <>
+              <img
+                src={mediaUrl(user.cover)}
+                alt={`${user.name}'s cover`}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/25" />
+            </>
+          ) : (
+            <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(circle_at_18%_30%,#ffd27d_0,transparent_32%),radial-gradient(circle_at_82%_70%,#ff8f6b_0,transparent_28%),radial-gradient(circle_at_50%_120%,#9be7bd_0,transparent_45%)]" />
+          )}
           <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3">
             <button
               onClick={() => navigate(-1)}

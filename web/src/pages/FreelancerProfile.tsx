@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -5,6 +6,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Coins,
   MapPin,
   MessageCircle,
   Pencil,
@@ -14,12 +16,14 @@ import {
   Star,
   Wallet,
 } from 'lucide-react';
-import { Avatar, Button, EmptyState, GlassCard, PageLoader, VerifiedBadge } from '../components/ui';
-import { useFollow, useFreelancer, useInquireGig, useStartConversation } from '../lib/queries';
-import { formatDate, formatNumber } from '../lib/utils';
+import { Avatar, Button, EmptyState, Field, GlassCard, Modal, PageLoader, VerifiedBadge } from '../components/ui';
+import { useCreateGigOrder, useFollow, useFreelancer, useStartConversation } from '../lib/queries';
+import { formatDate, formatNumber, formatNpr } from '../lib/utils';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
 import type { Gig } from '../lib/types';
+
+const COIN_NPR_RATE = 3.4;
 
 export default function FreelancerProfile() {
   const { handle } = useParams();
@@ -28,7 +32,9 @@ export default function FreelancerProfile() {
   const freelancer = useFreelancer(handle);
   const follow = useFollow();
   const start = useStartConversation();
-  const inquire = useInquireGig();
+  const createOrder = useCreateGigOrder();
+  const [orderGig, setOrderGig] = useState<Gig | null>(null);
+  const [orderNote, setOrderNote] = useState('');
 
   if (freelancer.isLoading) return <PageLoader label="Loading freelancer" />;
 
@@ -60,15 +66,32 @@ export default function FreelancerProfile() {
     }
   };
 
-  const order = async (gig: Gig) => {
+  const openOrder = (gig: Gig) => {
+    setOrderNote('');
+    setOrderGig(gig);
+  };
+
+  const submitOrder = async () => {
+    if (!orderGig) return;
     try {
-      const result = await inquire.mutateAsync({ id: gig.id });
-      toast.success(`Chat opened about “${gig.title}”. Agree on scope, price and payment directly.`);
-      navigate(`/messages/${result.conversationId}`);
+      const result = await createOrder.mutateAsync({
+        gigId: orderGig.id,
+        note: orderNote.trim() || undefined,
+      });
+      toast.success(
+        result.message ||
+          `${result.order.coins.toLocaleString()} coins are held in escrow until you accept the delivery.`,
+      );
+      setOrderGig(null);
+      setOrderNote('');
+      navigate('/freelancer/orders');
     } catch (error) {
       toast.error((error as Error).message);
     }
   };
+
+  const orderCoins = orderGig ? orderGig.priceCoins || Math.max(1, Math.round(orderGig.price / COIN_NPR_RATE)) : 0;
+  const myCoins = me?.coins ?? 0;
 
   return (
     <div className="animate-fade-up">
@@ -105,7 +128,7 @@ export default function FreelancerProfile() {
                     <MessageCircle size={14} /> Message
                   </Button>
                   {gigs[0] && (
-                    <Button size="sm" loading={inquire.isPending} onClick={() => order(gigs[0])}>
+                    <Button size="sm" onClick={() => openOrder(gigs[0])}>
                       <Sparkles size={14} /> Hire now
                     </Button>
                   )}
@@ -135,8 +158,10 @@ export default function FreelancerProfile() {
 
           <div className="mt-3 grid grid-cols-3 divide-x divide-[#0b2318]/10 rounded-2xl bg-[#0b2318]/6 py-2.5 text-center">
             <div>
-              <p className="font-display text-lg font-extrabold leading-none">NPR {formatNumber(profile?.hourlyRate || 0)}</p>
-              <p className="mt-0.5 text-[0.6rem] font-bold uppercase tracking-wide text-[var(--ink-muted)]">Per hour</p>
+              <p className="flex items-center justify-center gap-1 font-display text-lg font-extrabold leading-none">
+                <Coins size={16} /> {formatNumber(profile?.hourlyRate || 0)}
+              </p>
+              <p className="mt-0.5 text-[0.6rem] font-bold uppercase tracking-wide text-[var(--ink-muted)]">Coins / hour</p>
             </div>
             <div>
               <p className="font-display text-lg font-extrabold leading-none">{gigs.length}</p>
@@ -211,13 +236,18 @@ export default function FreelancerProfile() {
                 </div>
               </div>
               <div className="flex-none text-right">
-                <p className="font-display text-[1rem] font-extrabold">NPR {formatNumber(gig.price)}</p>
+                <p className="flex items-center justify-end gap-1 font-display text-[1rem] font-extrabold text-[#0f6b46]">
+                  <Coins size={13} /> {formatNumber(gig.priceCoins || Math.max(1, Math.round(gig.price / COIN_NPR_RATE)))}
+                </p>
+                <p className="text-[0.58rem] font-semibold text-[var(--ink-muted)]">
+                  ≈ {formatNpr(gig.priceNpr ?? gig.price)} in coins
+                </p>
                 {isSelf ? (
                   <Link to="/settings/freelancer" className="btn btn-soft mt-1.5 px-2.5 py-1.5 text-[0.68rem]">
                     Manage
                   </Link>
                 ) : (
-                  <Button size="sm" className="mt-1.5 px-2.5 py-1.5 text-[0.68rem]" loading={inquire.isPending} onClick={() => order(gig)}>
+                  <Button size="sm" className="mt-1.5 px-2.5 py-1.5 text-[0.68rem]" onClick={() => openOrder(gig)}>
                     Order
                   </Button>
                 )}
@@ -231,20 +261,80 @@ export default function FreelancerProfile() {
         <GlassCard className="p-4">
           <h3 className="section-title mb-2 text-[0.98rem]">How ordering works</h3>
           <ol className="space-y-1.5 text-[0.74rem] leading-snug text-[var(--ink-soft)]">
-            <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">1.</span> Message the freelancer and agree on scope and price.</li>
-            <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">2.</span> The freelancer delivers within the agreed days.</li>
-            <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">3.</span> Request revisions in chat until you are happy.</li>
+            <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">1.</span> Order the gig with coins. They are held in escrow, not paid yet.</li>
+            <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">2.</span> The freelancer delivers within the listed days.</li>
+            <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">3.</span> Accept the delivery to release the coins to the freelancer.</li>
           </ol>
         </GlassCard>
         <GlassCard className="p-4">
           <h3 className="section-title mb-2 text-[0.98rem]">Buyer protection</h3>
           <ul className="space-y-1.5 text-[0.74rem] leading-snug text-[var(--ink-soft)]">
-            <li className="flex items-start gap-1.5"><ShieldCheck size={13} className="mt-0.5 flex-none text-[#0f6b46]" /> Clear scope agreed in chat before paying.</li>
-            <li className="flex items-start gap-1.5"><CheckCircle2 size={13} className="mt-0.5 flex-none text-[#0f6b46]" /> Clear scope agreed before work.</li>
-            <li className="flex items-start gap-1.5"><Wallet size={13} className="mt-0.5 flex-none text-[#0f6b46]" /> You pay the freelancer directly after agreeing in chat.</li>
+            <li className="flex items-start gap-1.5"><ShieldCheck size={13} className="mt-0.5 flex-none text-[#0f6b46]" /> Coins stay in escrow until you accept the work.</li>
+            <li className="flex items-start gap-1.5"><CheckCircle2 size={13} className="mt-0.5 flex-none text-[#0f6b46]" /> Cancel before delivery for a full refund.</li>
+            <li className="flex items-start gap-1.5"><Wallet size={13} className="mt-0.5 flex-none text-[#0f6b46]" /> If something is wrong, open a dispute for Sathi review.</li>
           </ul>
         </GlassCard>
       </div>
+
+      <Modal
+        open={Boolean(orderGig)}
+        onClose={() => {
+          if (!createOrder.isPending) setOrderGig(null);
+        }}
+        title="Order this gig"
+        description={orderGig ? `${orderGig.title} · ${orderGig.deliveryDays} day delivery` : undefined}
+        footer={
+          <div className="flex gap-2">
+            <Button variant="soft" className="flex-1" disabled={createOrder.isPending} onClick={() => setOrderGig(null)}>
+              Cancel
+            </Button>
+            <Button
+              className="flex-1"
+              loading={createOrder.isPending}
+              disabled={myCoins < orderCoins}
+              onClick={submitOrder}
+            >
+              <Coins size={15} /> Pay {orderCoins.toLocaleString()} coins
+            </Button>
+          </div>
+        }
+      >
+        <div className="rounded-2xl bg-white/40 p-3 text-[0.78rem]">
+          <div className="flex justify-between gap-2">
+            <span className="text-[var(--ink-muted)]">Gig price</span>
+            <span className="font-semibold">{orderCoins.toLocaleString()} coins</span>
+          </div>
+          <div className="mt-1 flex justify-between gap-2">
+            <span className="text-[var(--ink-muted)]">Reference value</span>
+            <span className="font-semibold">≈ {formatNpr(orderCoins * COIN_NPR_RATE)}</span>
+          </div>
+          <div className="mt-1 flex justify-between gap-2">
+            <span className="text-[var(--ink-muted)]">Your balance</span>
+            <span className="font-semibold">{myCoins.toLocaleString()} coins</span>
+          </div>
+          <p className="mt-2 text-[0.66rem] leading-snug text-[var(--ink-muted)]">
+            Coins are held by Sathi and released to the freelancer only when you accept the delivery. You can
+            cancel before delivery for a full refund.
+          </p>
+          {myCoins < orderCoins && (
+            <p className="mt-2 rounded-xl bg-[#d94c4c]/10 px-2.5 py-2 text-[0.7rem] font-semibold text-[#8f2020]">
+              You need {(orderCoins - myCoins).toLocaleString()} more coins.{' '}
+              <Link to="/gifts" className="underline">
+                Get coins
+              </Link>
+            </p>
+          )}
+        </div>
+        <Field label="Brief for the freelancer" className="mt-3" hint="Optional. Share links, deadlines or files you already have.">
+          <textarea
+            value={orderNote}
+            onChange={(event) => setOrderNote(event.target.value.slice(0, 500))}
+            rows={3}
+            className="field resize-none"
+            placeholder="What do you need delivered? Any specific style, length or references?"
+          />
+        </Field>
+      </Modal>
 
       <p className="mt-4 text-center text-[0.64rem] text-white/60">
         Member since {user.createdAt ? formatDate(user.createdAt) : '—'} · @{user.handle}

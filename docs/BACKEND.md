@@ -77,7 +77,7 @@ sathi/
 │   │   ├── migrations/
 │   │   │   ├── migration_lock.toml
 │   │   │   └── 0001_init/migration.sql  # first production migration
-│   │   ├── seed.ts                      # demo users, posts, jobs, products
+│   │   ├── seed.ts                      # starter users, posts, jobs, products
 │   │   └── dev.db                       # local SQLite database (not deployed)
 │   ├── scripts/
 │   │   └── make-postgres-schema.cjs     # generates the Postgres schema

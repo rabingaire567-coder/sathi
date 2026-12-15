@@ -15,43 +15,6 @@ import {
 
 export const usersRouter = Router();
 
-usersRouter.post(
-  '/verification/request',
-  requireAuth,
-  asyncHandler(async (req: AuthRequest, res) => {
-    const user = await prisma.user.findUnique({ where: { id: req.userId! } });
-    if (!user) throw new HttpError(404, 'Account not found.');
-    if (user.verified) throw new HttpError(400, 'Your profile is already verified.');
-
-    const recent = await prisma.notification.findFirst({
-      where: {
-        actorId: user.id,
-        type: 'verification_request',
-        createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-      },
-    });
-    if (recent) throw new HttpError(429, 'You already requested verification today. Please wait for review.');
-
-    const staff = await prisma.user.findMany({
-      where: { role: { in: ['admin', 'moderator'] } },
-      select: { id: true },
-    });
-    await Promise.all(
-      staff.map((member) =>
-        notify({
-          userId: member.id,
-          actorId: user.id,
-          type: 'verification_request',
-          text: `${user.name} (@${user.handle}) requested profile verification.`,
-          link: '/admin',
-        }),
-      ),
-    );
-
-    res.status(201).json({ ok: true, message: 'Request sent to the Sathi team.' });
-  }),
-);
-
 usersRouter.get(
   '/users/suggestions',
   requireAuth,
@@ -78,8 +41,10 @@ usersRouter.get(
     if (!q) return res.json({ users: [] });
     const users = await prisma.user.findMany({
       where: {
-        OR: [{ name: containsText(q) }, { handle: containsText(q) }],
         id: { not: req.userId! },
+        deactivatedAt: null,
+        deletionScheduledAt: null,
+        role: { notIn: ['admin', 'moderator'] },
       },
       orderBy: [{ verified: 'desc' }, { followersCount: 'desc' }],
       take: 20,

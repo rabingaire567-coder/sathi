@@ -24,12 +24,12 @@ async function main() {
   if (process.env.SEED_ONLY_IF_EMPTY === '1') {
     const existing = await prisma.user.count();
     if (existing > 0) {
-      console.log(`Database already has ${existing} users; skipping the demo seed.`);
+      console.log(`Database already has ${existing} users; skipping the starter seed.`);
       return;
     }
   }
 
-  console.log('Resetting Sathi demo data...');
+  console.log('Resetting Sathi starter data...');
 
   await prisma.loaderSettlement.deleteMany();
   await prisma.coinSale.deleteMany();

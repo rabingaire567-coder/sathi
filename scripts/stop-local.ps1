@@ -26,7 +26,7 @@ foreach ($processId in $processIds) {
   }
 }
 
-# Stop any localtunnel process left over from the phone demo.
+# Stop any localtunnel process left over from local tunnel development.
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
   Where-Object { $_.CommandLine -match 'localtunnel' } |
   ForEach-Object {

@@ -24,10 +24,10 @@ Write-Host ''
 Write-Host "Money loader test: $BaseUrl" -ForegroundColor Cyan
 Write-Host ('-' * 68)
 
-$sita = Login 'sita@sathi.app' 'Sathi@123'
-$rabin = Login 'rabin@sathi.app' 'Sathi@123'
-$tej = Login 'tej@sathi.app' 'Sathi@123'
-$admin = Login 'admin@sathi.app' 'Admin@123'
+$sita = Login $env:SATHI_MEMBER_EMAIL $env:SATHI_MEMBER_PASSWORD
+$rabin = Login $env:SATHI_CREATOR_EMAIL $env:SATHI_CREATOR_PASSWORD
+$tej = Login $env:SATHI_LOADER_EMAIL $env:SATHI_LOADER_PASSWORD
+$admin = Login $env:SATHI_ADMIN_EMAIL $env:SATHI_ADMIN_PASSWORD
 $SH = Headers $sita.token
 $TH = Headers $tej.token
 $AH = Headers $admin.token

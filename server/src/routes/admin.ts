@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { prisma } from '../prisma';
 import { requireAdmin, requireAuth, requireStaff, type AuthRequest } from '../auth';
 import { asyncHandler, containsText, HttpError, notify, parseJson, safeHandle, validate } from '../utils';
-import { nprForCoins } from './coins';
+import { LOADER_RETAIL_RATE, LOADER_WHOLESALE_RATE, nprForCoins } from './coins';
 import { auditView, logAdminAction } from '../audit';
+import { verificationPlan } from './verification';
+import { adminEndLiveRoom, adminListLiveRooms, adminRemoveLiveParticipant } from './live';
 
 export const adminRouter = Router();
 
@@ -39,6 +41,7 @@ adminRouter.get(
       pendingLoaders,
       pendingWithdrawals,
       pendingMonetization,
+      pendingVerifications,
       agencies,
       products,
       openReports,
@@ -54,6 +57,7 @@ adminRouter.get(
       prisma.user.count({ where: { loaderStatus: 'pending' } }),
       prisma.withdrawal.count({ where: { status: 'pending' } }),
       prisma.monetizationApplication.count({ where: { status: 'pending' } }),
+      prisma.verificationRequest.count({ where: { status: 'pending' } }),
       prisma.agency.count(),
       prisma.product.count({ where: { status: 'active' } }),
       prisma.productReport.count({ where: { status: 'open' } }),
@@ -76,6 +80,7 @@ adminRouter.get(
       pendingWithdrawals,
       pendingWithdrawalNpr: pendingWithdrawalSum._sum.amount || 0,
       pendingMonetization,
+      pendingVerifications,
       agencies,
       activeProducts: products,
       openReports,
@@ -130,47 +135,63 @@ adminRouter.patch(
   }),
 );
 
-/* ── Verification queue ────────────────────────────────────────────────── */
+/* ── Paid verification queue ───────────────────────────────────────────── */
 
 adminRouter.get(
   '/verifications',
-  asyncHandler(async (_req, res) => {
-    const rows = await prisma.notification.findMany({
-      where: { type: 'verification_request', actorId: { not: null } },
+  asyncHandler(async (req: AuthRequest, res) => {
+    const status = String(req.query.status || '').trim();
+    const rows = await prisma.verificationRequest.findMany({
+      where: status ? { status } : {},
       include: {
-        actor: {
+        user: {
           select: {
             id: true,
             name: true,
             handle: true,
             avatar: true,
+            email: true,
+            phone: true,
             bio: true,
             verified: true,
             verifiedUntil: true,
             followersCount: true,
             postsCount: true,
+            coins: true,
             createdAt: true,
           },
         },
+        reviewedBy: { select: { id: true, name: true, handle: true } },
       },
-      orderBy: { createdAt: 'desc' },
-      take: 400,
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      take: 300,
     });
 
-    const seen = new Set<string>();
-    const requests: Array<{
-      userId: string;
-      requestedAt: Date;
-      user: NonNullable<(typeof rows)[number]['actor']>;
-    }> = [];
-    for (const row of rows) {
-      const actor = row.actor;
-      if (!actor || actor.verified || seen.has(actor.id)) continue;
-      seen.add(actor.id);
-      requests.push({ userId: actor.id, requestedAt: row.createdAt, user: actor });
-    }
-
-    res.json({ requests });
+    res.json({
+      requests: rows.map((row) => {
+        const plan = verificationPlan(row.plan);
+        return {
+          id: row.id,
+          userId: row.userId,
+          plan: row.plan,
+          planLabel: plan.label,
+          coins: row.coins,
+          paymentRef: row.paymentRef,
+          paymentProof: row.paymentProof,
+          citizenshipImage: row.citizenshipImage,
+          note: row.note,
+          decisionNote: row.decisionNote,
+          status: row.status,
+          createdAt: row.createdAt,
+          requestedAt: row.createdAt,
+          reviewedAt: row.reviewedAt,
+          expiresAt: row.expiresAt,
+          refundedAt: row.refundedAt,
+          reviewedBy: row.reviewedBy,
+          user: row.user,
+        };
+      }),
+    });
   }),
 );
 
@@ -183,50 +204,227 @@ adminRouter.post(
   '/verifications/:id',
   asyncHandler(async (req: AuthRequest, res) => {
     const body = validate(verificationReviewSchema, req.body);
-    const user = await prisma.user.findUnique({ where: { id: req.params.id } });
-    if (!user) throw new HttpError(404, 'Member not found.');
-
-    const approved = body.action === 'approve';
-    if (approved && user.verified) {
-      await prisma.notification.deleteMany({
-        where: { type: 'verification_request', actorId: user.id },
-      });
-      return res.json({ ok: true, verified: true });
+    const request = await prisma.verificationRequest.findUnique({
+      where: { id: req.params.id },
+      include: { user: true },
+    });
+    if (!request) throw new HttpError(404, 'Verification request not found.');
+    if (request.status !== 'pending') {
+      throw new HttpError(409, 'This verification request was already reviewed.');
     }
 
+    const approved = body.action === 'approve';
+    const plan = verificationPlan(request.plan);
+    const now = new Date();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const base =
+      request.user.verified && request.user.verifiedUntil && request.user.verifiedUntil.getTime() > now.getTime()
+        ? request.user.verifiedUntil
+        : now;
+    const expiresAt = approved ? new Date(base.getTime() + plan.days * DAY_MS) : null;
+
     await prisma.$transaction(async (tx) => {
+      const moved = await tx.verificationRequest.updateMany({
+        where: { id: request.id, status: 'pending' },
+        data: {
+          status: approved ? 'approved' : 'rejected',
+          decisionNote: body.note || '',
+          reviewedById: req.userId!,
+          reviewedAt: now,
+          expiresAt,
+          ...(approved ? {} : { refundedAt: now }),
+        },
+      });
+      if (moved.count === 0) throw new HttpError(409, 'This verification request was already reviewed.');
+
       if (approved) {
         await tx.user.update({
-          where: { id: user.id },
-          data: { verified: true, verifiedUntil: null },
+          where: { id: request.userId },
+          data: { verified: true, verifiedUntil: expiresAt },
+        });
+      } else {
+        // Rejected applications get their coins back automatically.
+        await tx.user.update({
+          where: { id: request.userId },
+          data: { coins: { increment: request.coins } },
+        });
+        await tx.coinTransaction.create({
+          data: {
+            userId: request.userId,
+            amount: request.coins,
+            type: 'verification_refund',
+            note: `Refund for ${plan.label.toLowerCase()} verification request`,
+            refId: request.id,
+          },
         });
       }
-      await tx.notification.deleteMany({
-        where: { type: 'verification_request', actorId: user.id },
-      });
+
       await logAdminAction(tx, {
         actorId: req.userId!,
-        action: approved ? 'user.verify' : 'user.verificationRejected',
-        targetUserId: user.id,
-        entity: 'user',
-        entityId: user.id,
+        action: approved ? 'user.verificationApproved' : 'user.verificationRejected',
+        targetUserId: request.userId,
+        entity: 'verificationRequest',
+        entityId: request.id,
+        amountCoins: approved ? request.coins : -request.coins,
         note: body.note || '',
-        meta: { source: 'verification_queue' },
+        meta: { plan: request.plan, expiresAt, refunded: !approved },
       });
     });
 
     await notify({
-      userId: user.id,
+      userId: request.userId,
       type: 'verification',
       text: approved
-        ? 'Your profile has been verified. The blue check is now active.'
-        : `Your verification request was reviewed and not approved yet.${
-            body.note ? ` Note: ${body.note}` : ' You can update your profile and request again.'
-          }`,
-      link: `/u/${user.handle}`,
+        ? `Your ${plan.label.toLowerCase()} verification was approved. Your blue check is active until ${expiresAt!
+            .toISOString()
+            .slice(0, 10)}.`
+        : `Your verification request was not approved.${
+            body.note ? ` Note: ${body.note}` : ''
+          } ${request.coins.toLocaleString()} coins were refunded to your balance.`,
+      link: `/u/${request.user.handle}`,
     });
 
-    res.json({ ok: true, verified: approved });
+    res.json({ ok: true, verified: approved, expiresAt });
+  }),
+);
+
+/* ── Platform settings ─────────────────────────────────────────────────── */
+
+const PLATFORM_SETTINGS_KEY = 'platform_settings';
+const verificationPaymentKey = 'verification_payment';
+
+const platformSettingsSchema = z.object({
+  supportHours: z.string().trim().max(120).optional(),
+  supportPhone: z.string().trim().max(40).optional(),
+  supportEmail: z.string().trim().max(120).optional(),
+  esewaId: z.string().trim().max(80).optional(),
+  verificationQr: z.string().trim().max(500).optional(),
+  verificationNote: z.string().trim().max(300).optional(),
+});
+
+adminRouter.get(
+  '/platform-settings',
+  asyncHandler(async (_req, res) => {
+    const [mainSetting, paySetting] = await Promise.all([
+      prisma.platformSetting.findUnique({ where: { key: PLATFORM_SETTINGS_KEY } }),
+      prisma.platformSetting.findUnique({ where: { key: verificationPaymentKey } }),
+    ]);
+    const main = parseJson<Record<string, string>>(mainSetting?.value, {});
+    const pay = parseJson<Record<string, string>>(paySetting?.value, {});
+    res.json({
+      supportHours: main.supportHours || 'Sunday–Friday, 9:00 AM – 6:00 PM (NPT)',
+      supportPhone: main.supportPhone || '',
+      supportEmail: main.supportEmail || '',
+      esewaId: pay.esewaId || '',
+      verificationQr: pay.qr || '',
+      verificationNote: pay.note || '',
+    });
+  }),
+);
+
+adminRouter.patch(
+  '/platform-settings',
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(platformSettingsSchema, req.body);
+    const [mainSetting, paySetting] = await Promise.all([
+      prisma.platformSetting.findUnique({ where: { key: PLATFORM_SETTINGS_KEY } }),
+      prisma.platformSetting.findUnique({ where: { key: verificationPaymentKey } }),
+    ]);
+    const main = parseJson<Record<string, string>>(mainSetting?.value, {});
+    const pay = parseJson<Record<string, string>>(paySetting?.value, {});
+    const nextMain = {
+      ...main,
+      ...(body.supportHours !== undefined ? { supportHours: body.supportHours } : {}),
+      ...(body.supportPhone !== undefined ? { supportPhone: body.supportPhone } : {}),
+      ...(body.supportEmail !== undefined ? { supportEmail: body.supportEmail } : {}),
+    };
+    const nextPay = {
+      ...pay,
+      ...(body.esewaId !== undefined ? { esewaId: body.esewaId } : {}),
+      ...(body.verificationQr !== undefined ? { qr: body.verificationQr } : {}),
+      ...(body.verificationNote !== undefined ? { note: body.verificationNote } : {}),
+    };
+    await prisma.$transaction([
+      prisma.platformSetting.upsert({
+        where: { key: PLATFORM_SETTINGS_KEY },
+        create: { key: PLATFORM_SETTINGS_KEY, value: JSON.stringify(nextMain) },
+        update: { value: JSON.stringify(nextMain) },
+      }),
+      prisma.platformSetting.upsert({
+        where: { key: verificationPaymentKey },
+        create: { key: verificationPaymentKey, value: JSON.stringify(nextPay) },
+        update: { value: JSON.stringify(nextPay) },
+      }),
+    ]);
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: 'platform.settings',
+      entity: 'platformSetting',
+      entityId: PLATFORM_SETTINGS_KEY,
+      meta: nextMain,
+    });
+    res.json({
+      supportHours: nextMain.supportHours || '',
+      supportPhone: nextMain.supportPhone || '',
+      supportEmail: nextMain.supportEmail || '',
+      esewaId: nextPay.esewaId || '',
+      verificationQr: nextPay.qr || '',
+      verificationNote: nextPay.note || '',
+    });
+  }),
+);
+
+/* ── Live controls ─────────────────────────────────────────────────────── */
+
+adminRouter.get(
+  '/live-rooms',
+  asyncHandler(async (_req, res) => {
+    res.json({ rooms: await adminListLiveRooms() });
+  }),
+);
+
+adminRouter.post(
+  '/live-rooms/:id/end',
+  asyncHandler(async (req: AuthRequest, res) => {
+    const room = await adminEndLiveRoom(req.params.id);
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: 'live.end',
+      targetUserId: room.hostId,
+      entity: 'liveRoom',
+      entityId: room.id,
+      note: room.title,
+    });
+    await notify({
+      userId: room.hostId,
+      actorId: req.userId,
+      type: 'system',
+      text: 'Sathi support ended your live broadcast.',
+      link: '/live',
+    });
+    res.json({ ok: true });
+  }),
+);
+
+adminRouter.delete(
+  '/live-rooms/:id/participants/:identity',
+  asyncHandler(async (req: AuthRequest, res) => {
+    const room = await prisma.liveRoom.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, hostId: true },
+    });
+    if (!room) throw new HttpError(404, 'Live room not found.');
+    await adminRemoveLiveParticipant(room.id, req.params.identity).catch(() => {
+      throw new HttpError(404, 'That participant is no longer in the live room.');
+    });
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: 'live.removeParticipant',
+      entity: 'liveRoom',
+      entityId: room.id,
+      meta: { identity: req.params.identity },
+    });
+    res.json({ ok: true });
   }),
 );
 
@@ -523,7 +721,13 @@ adminRouter.get(
         email: loader.email,
         status: loader.loaderStatus,
         loaderCode: loader.loaderCode,
-        profile: loader.loaderProfile,
+        profile: loader.loaderProfile
+          ? {
+              ...loader.loaderProfile,
+              wholesaleRate: LOADER_WHOLESALE_RATE,
+              retailRate: LOADER_RETAIL_RATE,
+            }
+          : null,
       })),
     });
   }),
@@ -531,8 +735,6 @@ adminRouter.get(
 
 const loaderPatchSchema = z.object({
   status: z.enum(['none', 'pending', 'approved', 'suspended']).optional(),
-  wholesaleRate: z.coerce.number().min(1).max(100000).optional(),
-  retailRate: z.coerce.number().min(1).max(100000).optional(),
   loaderCode: z.string().trim().min(2).max(20).optional(),
 });
 
@@ -546,11 +748,10 @@ adminRouter.patch(
     });
     if (!loader || !loader.loaderProfile) throw new HttpError(404, 'Money loader not found.');
 
-    const wholesaleRate = body.wholesaleRate ?? loader.loaderProfile.wholesaleRate;
-    const retailRate = body.retailRate ?? loader.loaderProfile.retailRate;
-    if (retailRate < wholesaleRate) {
-      throw new HttpError(400, 'Retail rate cannot be lower than the wholesale rate.');
-    }
+    // Platform rates are fixed: loaders always buy at 320 and sell at 340 per
+    // 100 coins. Admin edits can change status or loader code, never the rate.
+    const wholesaleRate = LOADER_WHOLESALE_RATE;
+    const retailRate = LOADER_RETAIL_RATE;
 
     if (body.status || body.loaderCode) {
       await prisma.user.update({
@@ -561,12 +762,10 @@ adminRouter.patch(
         },
       });
     }
-    if (body.wholesaleRate !== undefined || body.retailRate !== undefined) {
-      await prisma.loaderProfile.update({
-        where: { userId: loader.id },
-        data: { wholesaleRate, retailRate },
-      });
-    }
+    await prisma.loaderProfile.update({
+      where: { userId: loader.id },
+      data: { wholesaleRate, retailRate },
+    });
 
     await logAdminAction(prisma, {
       actorId: req.userId!,
@@ -593,7 +792,9 @@ adminRouter.patch(
         handle: updated!.handle,
         status: updated!.loaderStatus,
         loaderCode: updated!.loaderCode,
-        profile: updated!.loaderProfile,
+        profile: updated!.loaderProfile
+          ? { ...updated!.loaderProfile, wholesaleRate, retailRate }
+          : null,
       },
     });
   }),
@@ -620,7 +821,7 @@ adminRouter.post(
     }
     if (body.coins % 100 !== 0) throw new HttpError(400, 'Coins must be in steps of 100.');
 
-    const amountNpr = body.amountNpr ?? nprForCoins(body.coins, loader.loaderProfile.wholesaleRate);
+    const amountNpr = body.amountNpr ?? nprForCoins(body.coins, LOADER_WHOLESALE_RATE);
 
     const order = await prisma.$transaction(async (tx) => {
       const created = await tx.loaderOrder.create({
@@ -936,7 +1137,29 @@ adminRouter.get(
       orderBy: { updatedAt: 'desc' },
       take: 200,
     });
+    const gigOrders = await prisma.gigOrder.findMany({
+      where: { status: 'disputed' },
+      include: {
+        gig: true,
+        buyer: { select: { id: true, name: true, handle: true } },
+        seller: { select: { id: true, name: true, handle: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 200,
+    });
     res.json({
+      gigDisputes: gigOrders.map((order) => ({
+        id: order.id,
+        status: order.status,
+        coins: order.coins,
+        note: order.note,
+        deliveryNote: order.deliveryNote,
+        gigTitle: order.gig.title,
+        createdAt: order.createdAt,
+        deliveredAt: order.deliveredAt,
+        buyer: order.buyer,
+        seller: order.seller,
+      })),
       disputes: orders.map((order) => ({
         id: order.id,
         status: order.status,
@@ -961,6 +1184,97 @@ adminRouter.get(
   }),
 );
 
+adminRouter.post(
+  '/gig-disputes/:id/resolve',
+  requireAdmin,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(z.object({ action: z.enum(['refund', 'release']) }), req.body);
+    const order = await prisma.gigOrder.findUnique({
+      where: { id: req.params.id },
+      include: { gig: true },
+    });
+    if (!order) throw new HttpError(404, 'Gig order not found.');
+    if (order.status !== 'disputed') throw new HttpError(409, 'Only disputed gig orders can be resolved.');
+    const payout = order.sellerCoins > 0 ? order.sellerCoins : order.coins;
+
+    if (body.action === 'release') {
+      await prisma.$transaction(async (tx) => {
+        const moved = await tx.gigOrder.updateMany({
+          where: { id: order.id, status: 'disputed' },
+          data: { status: 'completed', completedAt: new Date() },
+        });
+        if (!moved.count) throw new HttpError(409, 'This dispute was already resolved.');
+        if (payout > 0) {
+          await tx.user.update({ where: { id: order.sellerId }, data: { coins: { increment: payout } } });
+          await tx.coinTransaction.create({
+            data: {
+              userId: order.sellerId,
+              amount: payout,
+              type: 'gig_sale',
+              note: `Dispute released for gig “${order.gig.title}”`,
+              refId: order.id,
+            },
+          });
+        }
+        await logAdminAction(tx, {
+          actorId: req.userId!,
+          action: 'gigDispute.release',
+          targetUserId: order.sellerId,
+          entity: 'gigOrder',
+          entityId: order.id,
+          amountCoins: payout,
+          meta: { buyerId: order.buyerId },
+        });
+      });
+    } else {
+      await prisma.$transaction(async (tx) => {
+        const moved = await tx.gigOrder.updateMany({
+          where: { id: order.id, status: 'disputed' },
+          data: { status: 'refunded', cancelledAt: new Date(), refundedAt: new Date() },
+        });
+        if (!moved.count) throw new HttpError(409, 'This dispute was already resolved.');
+        if (order.coins > 0) {
+          await tx.user.update({ where: { id: order.buyerId }, data: { coins: { increment: order.coins } } });
+          await tx.coinTransaction.create({
+            data: {
+              userId: order.buyerId,
+              amount: order.coins,
+              type: 'gig_refund',
+              note: `Dispute refund for gig “${order.gig.title}”`,
+              refId: order.id,
+            },
+          });
+        }
+        await logAdminAction(tx, {
+          actorId: req.userId!,
+          action: 'gigDispute.refund',
+          targetUserId: order.buyerId,
+          entity: 'gigOrder',
+          entityId: order.id,
+          amountCoins: order.coins,
+          meta: { sellerId: order.sellerId },
+        });
+      });
+    }
+
+    await notify({
+      userId: order.buyerId,
+      actorId: req.userId,
+      type: 'gig_order',
+      text: `resolved your dispute for “${order.gig.title}” (${body.action}).`,
+      link: '/freelancer/orders',
+    });
+    await notify({
+      userId: order.sellerId,
+      actorId: req.userId,
+      type: 'gig_order',
+      text: `resolved the dispute for “${order.gig.title}” (${body.action}).`,
+      link: '/freelancer/studio',
+    });
+    res.json({ ok: true });
+  }),
+);
+
 /* ── Ledger, adjustments & gift catalogue ──────────────────────────────── */
 
 adminRouter.get(
@@ -976,6 +1290,7 @@ adminRouter.get(
                 { handle: containsText(q.replace(/^@/, '')) },
                 { name: containsText(q) },
                 { email: containsText(q) },
+                { phone: containsText(q) },
               ],
             }
           : {}),
@@ -987,15 +1302,23 @@ adminRouter.get(
         handle: true,
         avatar: true,
         email: true,
+        phone: true,
         role: true,
         verified: true,
+        verifiedUntil: true,
         coins: true,
         balance: true,
         bio: true,
+        district: true,
         followersCount: true,
         postsCount: true,
         restricted: true,
         restrictedReason: true,
+        liveUnlocked: true,
+        monetizationStatus: true,
+        monetizationTier: true,
+        deactivatedAt: true,
+        deletionScheduledAt: true,
         createdAt: true,
       },
       orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
@@ -1003,11 +1326,153 @@ adminRouter.get(
     });
     const canSeeEmail = req.userRole === 'admin';
     res.json({
-      members: members.map(({ email, ...member }) => ({
+      members: members.map((member) => ({
         ...member,
-        email: canSeeEmail ? email : '',
+        email: canSeeEmail ? member.email : '',
+        phone: canSeeEmail ? member.phone || '' : '',
       })),
     });
+  }),
+);
+
+const memberEditSchema = z.object({
+  name: z.string().trim().min(2).max(60).optional(),
+  handle: z.string().trim().min(3).max(20).optional(),
+  email: z.string().trim().email('Enter a valid email.').max(120).optional(),
+  phone: z
+    .string()
+    .trim()
+    .max(24)
+    .refine((value) => value === '' || /^[0-9+\-\s()]{7,24}$/.test(value), 'Enter a valid phone number.')
+    .optional(),
+  district: z.string().trim().max(60).optional(),
+  bio: z.string().trim().max(600).optional(),
+  liveUnlocked: z.boolean().optional(),
+});
+
+adminRouter.patch(
+  '/members/:id',
+  requireAdmin,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(memberEditSchema, req.body);
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) throw new HttpError(404, 'Member not found.');
+
+    const data: Record<string, unknown> = {};
+    if (body.name !== undefined) data.name = body.name;
+    if (body.district !== undefined) data.district = body.district;
+    if (body.bio !== undefined) data.bio = body.bio;
+    if (body.phone !== undefined) data.phone = body.phone || null;
+    if (body.liveUnlocked !== undefined) data.liveUnlocked = body.liveUnlocked;
+
+    if (body.email !== undefined) {
+      const email = body.email.toLowerCase();
+      if (email !== target.email) {
+        const taken = await prisma.user.findFirst({
+          where: { email, id: { not: target.id } },
+          select: { id: true },
+        });
+        if (taken) throw new HttpError(409, 'That email is already used by another member.');
+        data.email = email;
+      }
+    }
+    if (body.handle !== undefined) {
+      const handle = safeHandle(body.handle);
+      if (handle.length < 3) throw new HttpError(400, 'Handle must be at least 3 characters.');
+      if (handle !== target.handle) {
+        const taken = await prisma.user.findFirst({
+          where: { handle, id: { not: target.id } },
+          select: { id: true },
+        });
+        if (taken) throw new HttpError(409, 'That handle is already taken.');
+        data.handle = handle;
+      }
+    }
+
+    if (Object.keys(data).length === 0) {
+      return res.json({ ok: true, member: target });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.user.update({ where: { id: target.id }, data });
+      await logAdminAction(tx, {
+        actorId: req.userId!,
+        action: 'user.edit',
+        targetUserId: target.id,
+        entity: 'user',
+        entityId: target.id,
+        note: Object.keys(data).join(', '),
+        meta: {
+          before: {
+            email: target.email,
+            phone: target.phone,
+            handle: target.handle,
+            liveUnlocked: target.liveUnlocked,
+          },
+          after: data,
+        },
+      });
+      return next;
+    });
+
+    if (body.liveUnlocked !== undefined && body.liveUnlocked !== target.liveUnlocked) {
+      await notify({
+        userId: target.id,
+        actorId: req.userId,
+        type: 'system',
+        text: body.liveUnlocked
+          ? 'Sathi support unlocked Live for your account. You can go live now.'
+          : 'Live access was locked on your account. Contact support if you have questions.',
+        link: '/live',
+      });
+    }
+
+    res.json({
+      ok: true,
+      member: {
+        id: updated.id,
+        name: updated.name,
+        handle: updated.handle,
+        email: updated.email,
+        phone: updated.phone || '',
+        district: updated.district,
+        bio: updated.bio,
+        liveUnlocked: updated.liveUnlocked,
+      },
+    });
+  }),
+);
+
+const liveUnlockSchema = z.object({ unlocked: z.boolean() });
+
+adminRouter.patch(
+  '/members/:id/live-unlock',
+  requireAdmin,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(liveUnlockSchema, req.body);
+    const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+    if (!target) throw new HttpError(404, 'Member not found.');
+    await prisma.user.update({
+      where: { id: target.id },
+      data: { liveUnlocked: body.unlocked },
+    });
+    await logAdminAction(prisma, {
+      actorId: req.userId!,
+      action: body.unlocked ? 'user.liveUnlock' : 'user.liveLock',
+      targetUserId: target.id,
+      entity: 'user',
+      entityId: target.id,
+    });
+    await notify({
+      userId: target.id,
+      actorId: req.userId,
+      type: 'system',
+      text: body.unlocked
+        ? 'Sathi support unlocked Live for your account. You can go live now.'
+        : 'Live access was locked on your account. Contact support if you have questions.',
+      link: '/live',
+    });
+    res.json({ ok: true, liveUnlocked: body.unlocked });
   }),
 );
 

@@ -38,7 +38,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GCS_BUCKET: ""
     volumes:
-      # Persists user uploads and the demo media copied into the image.
+      # Persists user uploads and seed media copied into the image.
       - uploads:/app/server/uploads
     expose:
       - "8080"

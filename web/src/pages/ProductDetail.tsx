@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   CheckCircle2,
   Coins,
+  Download,
+  FileText,
   Flag,
   MapPin,
   MessageCircle,
@@ -85,11 +87,15 @@ export default function ProductDetail() {
 
   const data = product.data.product;
   const similar = product.data.similar || [];
+  const purchased = Boolean(product.data.purchased);
+  const isDigital = Boolean(data.digital);
+  const canDownload = Boolean(isDigital && data.canDownload && data.fileUrl);
   const sold = data.status !== 'active' || data.stock < 1;
   const isMine = Boolean(data.mine);
-  const qty = Math.max(1, Math.min(data.stock || 1, Number(quantity) || 1));
+  const qty = isDigital ? 1 : Math.max(1, Math.min(data.stock || 1, Number(quantity) || 1));
   const totalCoins = data.priceCoins * qty;
   const myCoins = me.data?.user.coins ?? 0;
+  const hasEnoughCoins = myCoins >= totalCoins;
 
   const message = async () => {
     try {
@@ -122,8 +128,8 @@ export default function ProductDetail() {
     try {
       const result = await createOrder.mutateAsync({
         productId: data.id,
-        quantity: qty,
-        address: address.trim() || undefined,
+        quantity: isDigital ? 1 : qty,
+        address: isDigital ? 'Digital download' : address.trim() || undefined,
         note: note.trim() || undefined,
         idempotencyKey,
       });
@@ -174,7 +180,7 @@ export default function ProductDetail() {
           )}
           <div className="absolute left-3 top-3 flex gap-1.5">
             <span className="rounded-full bg-[#0b2318]/70 px-2.5 py-1 text-[0.62rem] font-extrabold uppercase tracking-wide text-white backdrop-blur">
-              {data.condition}
+              {isDigital ? 'Digital' : data.condition}
             </span>
             <span className="rounded-full bg-white/80 px-2.5 py-1 text-[0.62rem] font-extrabold uppercase tracking-wide text-[var(--ink)] backdrop-blur">
               {data.category}
@@ -198,15 +204,37 @@ export default function ProductDetail() {
             ≈ {formatNpr(data.priceNpr ?? data.price)} · paid in coins
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.68rem] text-[var(--ink-muted)]">
-            <span className="flex items-center gap-1"><MapPin size={11} /> {data.location || 'Nepal'}</span>
+            <span className="flex items-center gap-1"><MapPin size={11} /> {data.location || (isDigital ? 'Instant download' : 'Nepal')}</span>
             <span className="flex items-center gap-1"><Tag size={11} /> Listed {timeAgo(data.createdAt)}</span>
             <span className="flex items-center gap-1">
-              <ShoppingBag size={11} /> {sold ? 'Sold out' : `${data.stock} in stock`}
+              <ShoppingBag size={11} /> {sold ? 'Sold out' : isDigital ? `${data.stock} copies available` : `${data.stock} in stock`}
             </span>
           </p>
 
+          {isDigital && data.fileName && (
+            <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#0b2318]/7 px-2.5 py-1 text-[0.68rem] font-semibold text-[var(--ink-soft)]">
+              <FileText size={12} className="flex-none" />
+              <span className="truncate">{data.fileName}</span>
+              {data.fileSize ? (
+                <span className="flex-none text-[var(--ink-muted)]">
+                  · {(data.fileSize / (1024 * 1024)).toFixed(2)} MB
+                </span>
+              ) : null}
+            </p>
+          )}
+
           <div className="mt-3 flex flex-wrap gap-2">
-            {isMine ? (
+            {canDownload ? (
+              <a
+                href={mediaUrl(data.fileUrl || '')}
+                download={data.fileName || undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-primary"
+              >
+                <Download size={15} /> {isMine ? 'Download your file' : 'Download your purchase'}
+              </a>
+            ) : isMine ? (
               <Link to="/marketplace" className="btn btn-soft">
                 <Tag size={15} /> Manage your listings
               </Link>
@@ -214,22 +242,40 @@ export default function ProductDetail() {
               <Button variant="soft" disabled>
                 <CheckCircle2 size={15} /> This item has been sold
               </Button>
+            ) : purchased && isDigital ? (
+              <Button variant="soft" onClick={() => navigate('/marketplace/orders')}>
+                <ShoppingBag size={15} /> View your order
+              </Button>
             ) : (
               <Button onClick={() => setOrderOpen(true)}>
-                <Coins size={15} /> Buy with coins
+                <Coins size={15} /> {isDigital ? 'Buy & download' : 'Buy with coins'}
               </Button>
             )}
-            <Button variant="soft" onClick={message}>
-              <MessageCircle size={15} /> Message seller
-            </Button>
+            {!isMine && (
+              <Button variant="soft" onClick={message}>
+                <MessageCircle size={15} /> Message seller
+              </Button>
+            )}
             <Button variant="white" onClick={share}>
               <Share2 size={15} /> Share
             </Button>
           </div>
 
-          {!isMine && !sold && (
+          {isDigital && purchased && (
+            <p className="mt-2 flex items-center gap-1.5 text-[0.7rem] font-semibold text-[#145538]">
+              <CheckCircle2 size={14} /> You own this product — confirm receipt in your order to release the
+              coins to the seller.
+            </p>
+          )}
+
+          {!isMine && !sold && !purchased && (
             <p className="mt-2 text-[0.68rem] font-semibold text-[var(--ink-muted)]">
               You have {me.isLoading ? '—' : myCoins.toLocaleString()} coins available.
+              {!me.isLoading && !hasEnoughCoins && (
+                <Link to="/gifts" className="ml-1 font-bold text-[#0f6b46] hover:underline">
+                  Get more coins
+                </Link>
+              )}
             </p>
           )}
         </div>
@@ -246,9 +292,15 @@ export default function ProductDetail() {
             <h2 className="section-title mb-2 text-[1.05rem]">Item details</h2>
             <dl className="space-y-2 text-[0.8rem]">
               <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Category</dt><dd className="font-semibold">{data.category}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Condition</dt><dd className="font-semibold">{data.condition}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Location</dt><dd className="font-semibold">{data.location || 'Nepal'}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Stock</dt><dd className="font-semibold">{data.stock}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Type</dt><dd className="font-semibold">{isDigital ? 'Digital download' : 'Physical item'}</dd></div>
+              {!isDigital && (
+                <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Condition</dt><dd className="font-semibold">{data.condition}</dd></div>
+              )}
+              <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Location</dt><dd className="font-semibold">{data.location || (isDigital ? 'Instant download' : 'Nepal')}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">{isDigital ? 'Copies left' : 'Stock'}</dt><dd className="font-semibold">{data.stock}</dd></div>
+              {isDigital && data.fileName && (
+                <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">File</dt><dd className="max-w-[60%] truncate font-semibold">{data.fileName}</dd></div>
+              )}
               <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Listed</dt><dd className="font-semibold">{timeAgo(data.createdAt)}</dd></div>
               <div className="flex justify-between gap-2"><dt className="text-[var(--ink-muted)]">Status</dt><dd className="font-semibold capitalize">{data.status}</dd></div>
             </dl>
@@ -260,9 +312,19 @@ export default function ProductDetail() {
             </span>
             <ul className="mt-1.5 space-y-1 text-[0.7rem] leading-snug opacity-90">
               <li>• Your coins leave your wallet when you order and are held by Sathi.</li>
-              <li>• The seller confirms and ships; you confirm when the item arrives.</li>
-              <li>• Only then are the coins released to the seller.</li>
-              <li>• If something is wrong, open a dispute before confirming delivery.</li>
+              {isDigital ? (
+                <>
+                  <li>• The file unlocks for download immediately and stays in your orders.</li>
+                  <li>• Confirm receipt in your order to release the coins to the seller.</li>
+                  <li>• If the file is not what was described, open a dispute before confirming.</li>
+                </>
+              ) : (
+                <>
+                  <li>• The seller confirms and ships; you confirm when the item arrives.</li>
+                  <li>• Only then are the coins released to the seller.</li>
+                  <li>• If something is wrong, open a dispute before confirming delivery.</li>
+                </>
+              )}
             </ul>
           </InfoBanner>
         </div>
@@ -300,12 +362,23 @@ export default function ProductDetail() {
           <GlassCard className="p-4">
             <h2 className="section-title mb-2 text-[1.05rem]">How buying works</h2>
             <ol className="space-y-1.5 text-[0.74rem] leading-snug text-[var(--ink-soft)]">
-              <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">1.</span> Place the order. Coins are held in escrow, not paid yet.</li>
-              <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">2.</span> The seller confirms and ships the item.</li>
-              <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">3.</span> Confirm delivery to release the coins to the seller.</li>
+              {isDigital ? (
+                <>
+                  <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">1.</span> Buy with coins. They are held in escrow, not paid yet.</li>
+                  <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">2.</span> Download the file straight away from your order.</li>
+                  <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">3.</span> Confirm receipt to release the coins to the seller.</li>
+                </>
+              ) : (
+                <>
+                  <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">1.</span> Place the order. Coins are held in escrow, not paid yet.</li>
+                  <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">2.</span> The seller confirms and ships the item.</li>
+                  <li className="flex gap-2"><span className="font-bold text-[#0f6b46]">3.</span> Confirm delivery to release the coins to the seller.</li>
+                </>
+              )}
             </ol>
             <p className="mt-2 flex items-center gap-1 text-[0.66rem] text-[var(--ink-muted)]">
-              <Truck size={11} /> Delivery is arranged directly with the seller.
+              {isDigital ? <FileText size={11} /> : <Truck size={11} />}{' '}
+              {isDigital ? 'Delivered instantly after payment.' : 'Delivery is arranged directly with the seller.'}
             </p>
           </GlassCard>
 
@@ -355,31 +428,59 @@ export default function ProductDetail() {
         title="Buy with coins"
         description={`${data.title} · ${coinsLabel(data.priceCoins)} each`}
         footer={
-          <Button full loading={createOrder.isPending} onClick={buy}>
-            <Coins size={15} /> Hold {coinsLabel(totalCoins)} in escrow
+          <Button
+            full
+            loading={createOrder.isPending}
+            disabled={!me.isLoading && !hasEnoughCoins}
+            onClick={buy}
+          >
+            <Coins size={15} /> {isDigital ? `Pay ${coinsLabel(totalCoins)} & download` : `Hold ${coinsLabel(totalCoins)} in escrow`}
           </Button>
         }
       >
         <div className="grid gap-3">
-          <Field label="Quantity" hint={`${data.stock} available`}>
-            <input
-              type="number"
-              min={1}
-              max={data.stock}
-              value={quantity}
-              onChange={(event) => setQuantity(event.target.value)}
-              className="field"
-            />
-          </Field>
-          <Field label="Delivery address" hint="The seller sees this to arrange handover.">
-            <textarea
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              className="field min-h-[72px] resize-none"
-              placeholder="Street, area, city and a landmark"
-              maxLength={300}
-            />
-          </Field>
+          {isDigital ? (
+            <div className="rounded-2xl bg-[#2f8b5e]/10 p-3 text-[0.76rem] leading-snug text-[#134b36]">
+              <p className="flex items-center gap-1.5 font-bold">
+                <FileText size={14} /> Instant download after payment
+              </p>
+              <p className="mt-1">
+                {coinsLabel(totalCoins)} will be held in escrow. As soon as payment is confirmed you can
+                download {data.fileName || 'your file'} from this page and from your order. Confirm receipt in
+                the order to release the coins to the seller.
+              </p>
+              {!me.isLoading && !hasEnoughCoins && (
+                <p className="mt-1.5 font-bold text-[#8f2020]">
+                  You need {(totalCoins - myCoins).toLocaleString()} more coins.{' '}
+                  <Link to="/gifts" className="underline">
+                    Buy coins
+                  </Link>
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              <Field label="Quantity" hint={`${data.stock} available`}>
+                <input
+                  type="number"
+                  min={1}
+                  max={data.stock}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  className="field"
+                />
+              </Field>
+              <Field label="Delivery address" hint="The seller sees this to arrange handover.">
+                <textarea
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  className="field min-h-[72px] resize-none"
+                  placeholder="Street, area, city and a landmark"
+                  maxLength={300}
+                />
+              </Field>
+            </>
+          )}
           <Field label="Note for the seller">
             <input
               value={note}
@@ -393,7 +494,9 @@ export default function ProductDetail() {
             <div className="flex justify-between"><span className="text-[var(--ink-muted)]">Item total</span><span className="font-semibold">{coinsLabel(totalCoins)}</span></div>
             <div className="mt-1 flex justify-between"><span className="text-[var(--ink-muted)]">Your balance</span><span className="font-semibold">{me.isLoading ? '—' : myCoins.toLocaleString()} coins</span></div>
             <p className="mt-2 text-[0.66rem] text-[var(--ink-muted)]">
-              Coins are held by Sathi and released only when you confirm delivery.
+              {isDigital
+                ? 'Coins are held by Sathi and released only when you confirm receipt of the download.'
+                : 'Coins are held by Sathi and released only when you confirm delivery.'}
             </p>
           </div>
         </div>

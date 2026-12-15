@@ -38,8 +38,8 @@ separate: create a free Neon project and set `DATABASE_URL` on Render.
 - **Media is not a CDN.** Images and videos are streamed from the API. Fine for
   testing; move to Cloud Storage + a VPS before a real launch.
 - Render's free filesystem is ephemeral, which is why uploads go to Postgres.
-  The demo images in `server/uploads/seed` are served from the deployed code, so
-  the seeded feed always looks complete.
+  The seed images in `server/uploads/seed` are served from the deployed code, so an
+  initial feed has sample media.
 
 ## 1. Code on GitHub
 
@@ -68,13 +68,10 @@ To recreate the web service from scratch on a new account:
 4. Render reads `render.yaml`, shows one web service, and asks for `DATABASE_URL`.
 5. Paste the Neon URL and click **Apply**. The first build takes 5–10 minutes.
 
-The demo accounts exist after the first start:
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Creator | `rabin@sathi.app` | `Sathi@123` |
-| Admin | `admin@sathi.app` | `Admin@123` |
-| Member | `sita@sathi.app` | `Sathi@123` |
+On an empty database the first start creates the starter accounts and prints their
+credentials to the Render deploy log. On a populated database `SEED_ONLY_IF_EMPTY=1`
+skips the seed, so existing members are preserved. Sign in as the admin account to open
+`/admin`, then change the starter passwords before inviting real members.
 
 The API uses `RENDER_EXTERNAL_URL` automatically for `PUBLIC_URL`, CORS and
 Socket.IO, so nothing has to be edited by hand.

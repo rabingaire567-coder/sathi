@@ -20,6 +20,36 @@ async function conversationForUser(conversationId: string, userId: string) {
   return conversation;
 }
 
+function previewOf(message?: { kind?: string | null; content?: string | null } | null) {
+  if (!message) return 'Say hi 👋';
+  if (message.kind === 'image') return message.content?.trim() || '📷 Photo';
+  if (message.kind === 'voice') return '🎤 Voice message';
+  return message.content || 'Message';
+}
+
+function serializeMessage(message: any, viewerId: string, includeConversation = false) {
+  return {
+    id: message.id,
+    ...(includeConversation ? { conversationId: message.conversationId } : {}),
+    content: message.content || '',
+    kind: message.kind || 'text',
+    mediaUrl: message.mediaUrl || null,
+    mediaMime: message.mediaMime || null,
+    duration: message.duration ?? null,
+    createdAt: message.createdAt,
+    readAt: message.readAt ?? null,
+    mine: message.senderId === viewerId,
+    senderId: message.senderId,
+    sender: {
+      id: message.sender.id,
+      name: message.sender.name,
+      handle: message.sender.handle,
+      avatar: message.sender.avatar,
+      verified: message.sender.verified,
+    },
+  };
+}
+
 messagesRouter.get(
   '/conversations',
   requireAuth,
@@ -58,9 +88,12 @@ messagesRouter.get(
           avatar: conversation.avatar || other?.avatar || null,
           verified: other?.verified || false,
           handle: other?.handle || null,
-          lastMessage: last?.content || conversation.lastMessage || 'Say hi 👋',
+          lastMessage: last ? previewOf(last) : conversation.lastMessage || 'Say hi 👋',
+          lastMessageKind: last?.kind || 'text',
           lastMessageAt: conversation.lastMessageAt,
           lastSenderId: last?.senderId || null,
+          lastMessageMine: last ? last.senderId === req.userId : false,
+          lastMessageRead: last ? Boolean(last.readAt) : false,
           unread,
           online: other?.activityStatus || false,
           membersCount: conversation.members.length,
@@ -197,6 +230,37 @@ messagesRouter.get(
   }),
 );
 
+/** Marks every unread inbound message as seen and tells the other members. */
+async function markConversationRead(
+  conversation: { id: string; members: { userId: string }[] },
+  userId: string,
+) {
+  const unread = await prisma.message.findMany({
+    where: { conversationId: conversation.id, senderId: { not: userId }, readAt: null },
+    select: { id: true },
+  });
+  const readAt = new Date();
+  if (unread.length) {
+    await prisma.message.updateMany({
+      where: { id: { in: unread.map((message) => message.id) } },
+      data: { readAt },
+    });
+  }
+  await prisma.conversationMember.updateMany({
+    where: { conversationId: conversation.id, userId },
+    data: { lastReadAt: readAt },
+  });
+  if (unread.length) {
+    emitToMembers(conversation.members, 'message:read', {
+      conversationId: conversation.id,
+      userId,
+      readAt,
+      messageIds: unread.map((message) => message.id),
+    });
+  }
+  return { readAt, messageIds: unread.map((message) => message.id) };
+}
+
 messagesRouter.get(
   '/conversations/:id/messages',
   requireAuth,
@@ -216,18 +280,9 @@ messagesRouter.get(
       before = parsed;
     }
 
-    if (!before) {
-      const readAt = new Date();
-      await prisma.message.updateMany({
-        where: { conversationId: conversation.id, senderId: { not: req.userId! }, readAt: null },
-        data: { readAt },
-      });
-      emitToMembers(conversation.members, 'message:read', {
-        conversationId: conversation.id,
-        userId: req.userId,
-        readAt,
-      });
-    }
+    // Opening the conversation (or polling the latest page) marks inbound
+    // messages seen and updates the member's lastReadAt cursor.
+    if (!before) await markConversationRead(conversation, req.userId!);
 
     const rows = await prisma.message.findMany({
       where: {
@@ -260,26 +315,36 @@ messagesRouter.get(
           verified: member.user.verified,
         })),
       },
-      messages: page.map((message) => ({
-        id: message.id,
-        content: message.content,
-        createdAt: message.createdAt,
-        readAt: message.readAt,
-        mine: message.senderId === req.userId,
-        sender: {
-          id: message.sender.id,
-          name: message.sender.name,
-          handle: message.sender.handle,
-          avatar: message.sender.avatar,
-        },
-      })),
+      messages: page.map((message) => serializeMessage(message, req.userId!)),
       hasMore,
       nextBefore: page.length ? page[0].createdAt : null,
     });
   }),
 );
 
-const messageSchema = z.object({ content: z.string().trim().min(1).max(2000) });
+const messageSchema = z
+  .object({
+    content: z.string().trim().max(2000).optional(),
+    kind: z.enum(['text', 'image', 'voice']).default('text'),
+    mediaUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .optional(),
+    mediaMime: z.string().trim().max(80).optional(),
+    duration: z.coerce.number().min(0).max(600).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === 'text') {
+      if (!value.content || value.content.length < 1) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['content'], message: 'Write a message first.' });
+      }
+      return;
+    }
+    if (!value.mediaUrl || !/^\/media\/[A-Za-z0-9._-]{1,160}$/.test(value.mediaUrl)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['mediaUrl'], message: 'Upload the attachment again.' });
+    }
+  });
 
 messagesRouter.post(
   '/conversations/:id/messages',
@@ -287,30 +352,27 @@ messagesRouter.post(
   asyncHandler(async (req: AuthRequest, res) => {
     const body = validate(messageSchema, req.body);
     const conversation = await conversationForUser(req.params.id, req.userId!);
+    const kind = body.kind || 'text';
+    const content = kind === 'text' ? body.content!.trim() : (body.content || '').trim();
     const message = await prisma.message.create({
       data: {
         conversationId: conversation.id,
         senderId: req.userId!,
-        content: body.content,
+        content,
+        kind,
+        mediaUrl: kind === 'text' ? null : body.mediaUrl,
+        mediaMime: kind === 'text' ? null : body.mediaMime || null,
+        duration: kind === 'voice' ? body.duration ?? null : null,
       },
       include: { sender: true },
     });
+    const preview = previewOf(message);
     await prisma.conversation.update({
       where: { id: conversation.id },
-      data: { lastMessage: body.content, lastMessageAt: new Date() },
+      data: { lastMessage: preview, lastMessageAt: new Date() },
     });
     const payload = {
-      id: message.id,
-      conversationId: conversation.id,
-      content: message.content,
-      createdAt: message.createdAt,
-      senderId: message.senderId,
-      sender: {
-        id: message.sender.id,
-        name: message.sender.name,
-        handle: message.sender.handle,
-        avatar: message.sender.avatar,
-      },
+      ...serializeMessage({ ...message, conversationId: conversation.id, readAt: null }, req.userId!, true),
     };
     emitToMembers(conversation.members, 'message:new', payload);
     emitToMembers(conversation.members, 'conversation:updated', {
@@ -340,7 +402,7 @@ messagesRouter.delete(
     await prisma.conversation.update({
       where: { id: message.conversationId },
       data: {
-        lastMessage: latest?.content || '',
+        lastMessage: latest ? previewOf(latest) : '',
         lastMessageAt: latest?.createdAt || new Date(),
       },
     });
@@ -360,17 +422,8 @@ messagesRouter.post(
   requireAuth,
   asyncHandler(async (req: AuthRequest, res) => {
     const conversation = await conversationForUser(req.params.id, req.userId!);
-    const readAt = new Date();
-    await prisma.message.updateMany({
-      where: { conversationId: req.params.id, senderId: { not: req.userId! }, readAt: null },
-      data: { readAt },
-    });
-    emitToMembers(conversation.members, 'message:read', {
-      conversationId: conversation.id,
-      userId: req.userId,
-      readAt,
-    });
-    res.json({ ok: true });
+    const result = await markConversationRead(conversation, req.userId!);
+    res.json({ ok: true, ...result });
   }),
 );
 

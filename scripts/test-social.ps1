@@ -4,7 +4,7 @@
 # Run from the repository root:
 #   powershell -ExecutionPolicy Bypass -File scripts/test-social.ps1
 #
-# Uses the demo accounts rabin@sathi.app and sita@sathi.app. All records it
+# Uses test accounts supplied through SATHI_* environment variables.
 # creates (post, comment, like, save, follow, conversation, message) are
 # cleaned up at the end.
 
@@ -53,8 +53,8 @@ try {
   throw
 }
 
-$rabin = Login 'rabin@sathi.app' 'Sathi@123'
-$sita = Login 'sita@sathi.app' 'Sathi@123'
+$rabin = Login $env:SATHI_CREATOR_EMAIL $env:SATHI_CREATOR_PASSWORD
+$sita = Login $env:SATHI_MEMBER_EMAIL $env:SATHI_MEMBER_PASSWORD
 $rabinHeaders = @{ Authorization = "Bearer $($rabin.token)" }
 $sitaHeaders = @{ Authorization = "Bearer $($sita.token)" }
 Pass 'login' "$($rabin.user.name) and $($sita.user.name)"

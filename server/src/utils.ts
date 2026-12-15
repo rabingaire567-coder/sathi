@@ -74,8 +74,16 @@ export function avatarFor(seed: string): string {
   return AVATARS[hash % AVATARS.length];
 }
 
+/** A blue check is only active until its paid subscription expiry. */
+export function isVerifiedNow(user: { verified?: boolean | null; verifiedUntil?: Date | string | null } | null | undefined): boolean {
+  if (!user?.verified) return false;
+  if (!user.verifiedUntil) return true;
+  return new Date(user.verifiedUntil).getTime() > Date.now();
+}
+
 export function publicUser(user: any, viewerId?: string) {
   const self = viewerId === user.id;
+  const verified = isVerifiedNow(user);
   return {
     id: user.id,
     name: user.name,
@@ -83,8 +91,9 @@ export function publicUser(user: any, viewerId?: string) {
     bio: user.bio,
     links: user.links,
     avatar: user.avatar,
-    verified: user.verified,
-    verifiedUntil: user.verifiedUntil,
+    cover: user.cover ?? null,
+    verified,
+    verifiedUntil: verified ? user.verifiedUntil : null,
     role: user.role,
     district: user.district,
     followersCount: user.followersCount,
@@ -97,14 +106,18 @@ export function publicUser(user: any, viewerId?: string) {
     isMoneyLoader: user.loaderStatus === 'approved',
     monetizationStatus: user.monetizationStatus,
     monetizationTier: user.monetizationTier,
+    liveUnlocked: Boolean(user.liveUnlocked),
     agencyId: user.agencyId,
     agencyRole: user.agencyRole,
     createdAt: user.createdAt,
     ...(self
       ? {
           email: user.email,
+          phone: user.phone ?? '',
           coins: user.coins,
           balance: user.balance,
+          deactivatedAt: user.deactivatedAt ?? null,
+          deletionScheduledAt: user.deletionScheduledAt ?? null,
           privacy: user.privacy,
           whoCanFollow: user.whoCanFollow,
           whoCanMessage: user.whoCanMessage,
@@ -125,7 +138,7 @@ export function authorOf(user: any) {
     name: user.name,
     handle: user.handle,
     avatar: user.avatar,
-    verified: user.verified,
+    verified: isVerifiedNow(user),
   };
 }
 

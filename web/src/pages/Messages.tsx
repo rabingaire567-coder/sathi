@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Check,
   CheckCheck,
+  Image as ImageIcon,
   MessageCircle,
+  Mic,
   Plus,
   Search,
   Send,
@@ -142,7 +145,20 @@ export default function Messages() {
             </div>
           )}
 
-          {filtered.map((conversation) => (
+          {filtered.map((conversation) => {
+            const mine =
+              conversation.lastMessageMine !== undefined
+                ? conversation.lastMessageMine
+                : conversation.lastSenderId === user?.id;
+            const read = Boolean(conversation.lastMessageRead);
+            const kind = conversation.lastMessageKind || 'text';
+            const preview =
+              kind === 'image'
+                ? 'Photo'
+                : kind === 'voice'
+                  ? 'Voice message'
+                  : conversation.lastMessage || 'No messages yet';
+            return (
             <Link
               key={conversation.id}
               to={`/messages/${conversation.id}`}
@@ -182,17 +198,25 @@ export default function Messages() {
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-1">
-                  {conversation.lastSenderId === user?.id && (
-                    <CheckCheck size={12} className="flex-none text-[#2f8b5e]" />
+                  {mine &&
+                    (read ? (
+                      <CheckCheck size={13} className="flex-none text-[#2f8b5e]" aria-label="Seen" />
+                    ) : (
+                      <Check size={13} className="flex-none text-[var(--ink-muted)]" aria-label="Sent" />
+                    ))}
+                  {kind === 'image' && (
+                    <ImageIcon size={12} className="flex-none text-[var(--ink-muted)]" />
                   )}
+                  {kind === 'voice' && <Mic size={12} className="flex-none text-[var(--ink-muted)]" />}
                   <p
                     className={cn(
                       'truncate text-[0.72rem]',
                       conversation.unread ? 'font-semibold text-[var(--ink)]' : 'text-[var(--ink-muted)]',
+                      kind !== 'text' && 'italic',
                     )}
                   >
-                    {conversation.lastSenderId === user?.id ? 'You: ' : ''}
-                    {conversation.lastMessage}
+                    {mine ? 'You: ' : ''}
+                    {preview}
                   </p>
                   {conversation.unread > 0 && (
                     <span className="ml-auto flex h-5 min-w-5 flex-none items-center justify-center rounded-full bg-[var(--coral)] px-1.5 text-[0.58rem] font-extrabold text-white">
@@ -202,7 +226,8 @@ export default function Messages() {
                 </div>
               </div>
             </Link>
-          ))}
+            );
+          })}
         </div>
       </GlassCard>
 

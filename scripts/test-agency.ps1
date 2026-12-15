@@ -176,7 +176,7 @@ try {
   throw
 }
 
-$admin = Login 'admin@sathi.app' 'Admin@123'
+$admin = Login $env:SATHI_ADMIN_EMAIL $env:SATHI_ADMIN_PASSWORD
 $adminHeaders = @{ Authorization = "Bearer $($admin.token)" }
 Pass 'admin login' $admin.user.handle
 

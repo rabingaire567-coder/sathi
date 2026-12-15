@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/test-marketplace.ps1
 #
 # Creates a temporary seller and buyer, credits the buyer with test coins, then
-# deletes both accounts at the end. Demo accounts are never charged.
+# deletes both accounts at the end. Starter accounts are never charged.
 
 param(
   [string]$BaseUrl = 'http://localhost:4000/api'
@@ -83,8 +83,8 @@ try {
   throw
 }
 
-$admin = Login 'admin@sathi.app' 'Admin@123'
-$sita = Login 'sita@sathi.app' 'Sathi@123'
+$admin = Login $env:SATHI_ADMIN_EMAIL $env:SATHI_ADMIN_PASSWORD
+$sita = Login $env:SATHI_MEMBER_EMAIL $env:SATHI_MEMBER_PASSWORD
 $adminHeaders = @{ Authorization = "Bearer $($admin.token)" }
 $sitaHeaders = @{ Authorization = "Bearer $($sita.token)" }
 Pass 'login' "$($admin.user.name), $($sita.user.name)"

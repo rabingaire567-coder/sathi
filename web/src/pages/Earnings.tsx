@@ -886,7 +886,7 @@ export default function Earnings() {
               value={recipient}
               onChange={(event) => setRecipient(event.target.value)}
               className="field"
-              placeholder="@sita or sita@sathi.app"
+              placeholder="@sita or name@example.com"
               maxLength={120}
             />
           </Field>

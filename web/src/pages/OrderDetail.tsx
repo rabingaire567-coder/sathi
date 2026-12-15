@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   CheckCircle2,
   Coins,
+  Download,
+  FileText,
   Package,
   ShieldCheck,
   Truck,
@@ -84,6 +86,21 @@ export default function OrderDetail() {
 
   const data = order.data.order;
   const product = data.product;
+  const digital = Boolean(data.digital);
+  const canDownload = Boolean(data.canDownload && product?.fileUrl);
+  const statusMessage = digital
+    ? {
+        pending: 'Waiting for the seller to confirm.',
+        confirmed: 'Payment received. Your download is ready below.',
+        shipped: data.role === 'buyer'
+          ? 'Payment is in escrow. Download your file below, then confirm receipt to release the coins.'
+          : 'The buyer has paid. Coins are held in escrow until they confirm receipt.',
+        delivered: 'Receipt confirmed and completed. Escrow has been released.',
+        cancelled: 'Cancelled. The coins went back to the buyer.',
+        refunded: 'Refunded by the Sathi team.',
+        disputed: 'Under review. Escrow is on hold until support resolves it.',
+      }[data.status]
+    : statusCopy[data.status];
 
   const run = async (
     action: () => Promise<{ order: MarketOrder; releasedCoins?: number; refundedCoins?: number }>,
@@ -128,14 +145,26 @@ export default function OrderDetail() {
           <Coins size={20} /> {coinLabel(data.amountCoins)}
         </p>
         <p className="text-[0.68rem] text-[var(--ink-muted)]">
-          {data.quantity} × {coinLabel(data.unitCoins)} ≈ {formatNpr(data.amountCoins * 1.2)}
+          {data.quantity} × {coinLabel(data.unitCoins)} ≈ {formatNpr(data.amountCoins * 3.4)}
+          {digital ? ' · Digital download' : ''}
         </p>
 
         <p className="mt-2 rounded-xl bg-white/40 px-3 py-2 text-[0.74rem] font-medium">
-          {statusCopy[data.status] || ''}
+          {statusMessage || ''}
         </p>
 
         <div className="mt-3 flex flex-wrap gap-2">
+          {canDownload && (
+            <a
+              href={mediaUrl(product?.fileUrl || '')}
+              download={product?.fileName || undefined}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-primary"
+            >
+              <Download size={15} /> {data.role === 'buyer' ? 'Download file' : 'Download product file'}
+            </a>
+          )}
           {data.canConfirm && (
             <Button
               disabled={busy}
@@ -159,10 +188,15 @@ export default function OrderDetail() {
               disabled={busy}
               loading={receive.isPending}
               onClick={() =>
-                run(() => receive.mutateAsync(data.id), 'Delivery confirmed. Coins released to the seller.')
+                run(
+                  () => receive.mutateAsync(data.id),
+                  digital
+                    ? 'Receipt confirmed. Coins released to the seller.'
+                    : 'Delivery confirmed. Coins released to the seller.',
+                )
               }
             >
-              <CheckCircle2 size={15} /> Confirm delivery
+              <CheckCircle2 size={15} /> {digital ? 'Confirm receipt' : 'Confirm delivery'}
             </Button>
           )}
           {data.canDispute && (
@@ -199,23 +233,42 @@ export default function OrderDetail() {
           <GlassCard className="p-4">
             <h2 className="section-title mb-2 text-[1.02rem]">Progress</h2>
             <ol className="space-y-2.5">
-              <Step label="Order placed" time={data.createdAt} done />
-              <Step label="Seller confirmed" time={data.confirmedAt} done={Boolean(data.confirmedAt)} />
-              <Step label="Shipped" time={data.shippedAt} done={Boolean(data.shippedAt)} />
-              <Step
-                label="Delivered & escrow released"
-                time={data.deliveredAt}
-                done={Boolean(data.deliveredAt)}
-              />
+              <Step label={digital ? 'Order placed & paid' : 'Order placed'} time={data.createdAt} done />
+              {digital ? (
+                <>
+                  <Step
+                    label="File unlocked for download"
+                    time={data.shippedAt}
+                    done={Boolean(data.shippedAt && data.status !== 'pending' && data.status !== 'confirmed')}
+                  />
+                  <Step
+                    label="Receipt confirmed & escrow released"
+                    time={data.deliveredAt || data.escrowReleasedAt}
+                    done={data.status === 'delivered' || Boolean(data.deliveredAt)}
+                  />
+                </>
+              ) : (
+                <>
+                  <Step label="Seller confirmed" time={data.confirmedAt} done={Boolean(data.confirmedAt)} />
+                  <Step label="Shipped" time={data.shippedAt} done={Boolean(data.shippedAt)} />
+                  <Step
+                    label="Delivered & escrow released"
+                    time={data.deliveredAt}
+                    done={Boolean(data.deliveredAt)}
+                  />
+                </>
+              )}
               {data.cancelledAt && <Step label="Cancelled" time={data.cancelledAt} done />}
               {data.refundedAt && <Step label="Refunded" time={data.refundedAt} done />}
             </ol>
           </GlassCard>
 
-          {(data.address || data.note) && (
+          {(data.note || (data.address && !digital)) && (
             <GlassCard className="p-4">
-              <h2 className="section-title mb-2 text-[1.02rem]">Delivery details</h2>
-              {data.address && (
+              <h2 className="section-title mb-2 text-[1.02rem]">
+                {digital ? 'Order note' : 'Delivery details'}
+              </h2>
+              {data.address && !digital && (
                 <p className="whitespace-pre-wrap text-[0.8rem] leading-relaxed">{data.address}</p>
               )}
               {data.note && (
@@ -229,8 +282,9 @@ export default function OrderDetail() {
               <ShieldCheck size={14} /> How escrow works
             </span>
             <p className="mt-1 text-[0.7rem] opacity-90">
-              The buyer's coins are held by Sathi when the order is placed. The seller receives them only
-              after the buyer confirms delivery. A dispute freezes the coins for admin review.
+              {digital
+                ? "The buyer's coins are held by Sathi when the order is placed. The file unlocks immediately, and the seller is paid only after the buyer confirms receipt. A dispute freezes the coins for admin review."
+                : "The buyer's coins are held by Sathi when the order is placed. The seller receives them only after the buyer confirms delivery. A dispute freezes the coins for admin review."}
             </p>
           </InfoBanner>
         </div>
@@ -250,7 +304,15 @@ export default function OrderDetail() {
                 <span className="min-w-0">
                   <span className="block truncate text-[0.84rem] font-bold">{product.title}</span>
                   <span className="block text-[0.68rem] text-[var(--ink-muted)]">
-                    {product.condition} · {product.location || 'Nepal'}
+                    {product.digital ? (
+                      <span className="inline-flex items-center gap-1">
+                        <FileText size={11} /> Digital download · Instant
+                      </span>
+                    ) : (
+                      <>
+                        {product.condition} · {product.location || 'Nepal'}
+                      </>
+                    )}
                   </span>
                   <span className="mt-0.5 flex items-center gap-1 text-[0.74rem] font-extrabold text-[#0f6b46]">
                     <Coins size={11} /> {product.priceCoins.toLocaleString()}

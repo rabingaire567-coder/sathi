@@ -25,6 +25,8 @@ export interface User extends UserSummary {
   verifiedUntil?: string | null;
   role?: 'user' | 'admin' | string;
   district?: string | null;
+  cover?: string | null;
+  liveUnlocked?: boolean;
   followersCount: number;
   followingCount: number;
   postsCount: number;
@@ -39,6 +41,9 @@ export interface User extends UserSummary {
   agencyRole?: string | null;
   createdAt?: string;
   email?: string;
+  phone?: string;
+  deactivatedAt?: string | null;
+  deletionScheduledAt?: string | null;
   coins?: number;
   balance?: number;
   privacy?: 'public' | 'private';
@@ -102,8 +107,11 @@ export interface Conversation {
   verified?: boolean;
   handle?: string | null;
   lastMessage: string;
+  lastMessageKind?: string;
   lastMessageAt: string;
   lastSenderId?: string | null;
+  lastMessageMine?: boolean;
+  lastMessageRead?: boolean;
   unread: number;
   online?: boolean;
   membersCount?: number;
@@ -111,10 +119,16 @@ export interface Conversation {
 
 export interface ChatMessage {
   id: string;
+  conversationId?: string;
   content: string;
+  kind?: 'text' | 'image' | 'voice' | string;
+  mediaUrl?: string | null;
+  mediaMime?: string | null;
+  duration?: number | null;
   createdAt: string;
   readAt?: string | null;
   mine: boolean;
+  senderId?: string;
   sender: UserSummary;
 }
 
@@ -207,6 +221,8 @@ export interface Gig {
   title: string;
   description: string;
   price: number;
+  priceCoins?: number;
+  priceNpr?: number;
   deliveryDays: number;
   skills: string;
   media?: string | null;
@@ -218,18 +234,56 @@ export interface Gig {
   mine?: boolean;
 }
 
+export interface GigOrder {
+  id: string;
+  gigId: string;
+  buyerId: string;
+  sellerId: string;
+  coins: number;
+  feeCoins: number;
+  sellerCoins: number;
+  priceNpr: number;
+  status: 'in_progress' | 'delivered' | 'completed' | 'cancelled' | 'disputed' | 'refunded' | string;
+  note: string;
+  deliveryNote: string;
+  role: 'buyer' | 'seller' | 'viewer';
+  canDeliver: boolean;
+  canComplete: boolean;
+  canCancel: boolean;
+  canDispute: boolean;
+  createdAt: string;
+  updatedAt?: string;
+  deliveredAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  refundedAt?: string | null;
+  gig?: {
+    id: string;
+    title: string;
+    description: string;
+    deliveryDays: number;
+    media?: string | null;
+    skills?: string;
+    priceCoins: number;
+  } | null;
+  buyer?: UserSummary;
+  seller?: UserSummary;
+}
+
 export interface GigInquiry {
   id: string;
   message: string;
   conversationId?: string | null;
   createdAt: string;
-  gig: { id: string; title: string; price: number };
+  gig: { id: string; title: string; price: number; priceCoins?: number };
   buyer: User;
 }
 
 export interface Freelancer extends User {
   profile?: FreelancerProfile | null;
   gigs: Gig[];
+  startingCoins?: number | null;
+  startingPrice?: number | null;
 }
 
 export interface Product {
@@ -239,6 +293,12 @@ export interface Product {
   price: number;
   priceNpr?: number;
   priceCoins: number;
+  digital?: boolean;
+  fileUrl?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  fileMime?: string | null;
+  canDownload?: boolean;
   stock: number;
   soldCount?: number;
   viewsCount?: number;
@@ -279,6 +339,9 @@ export interface MarketOrder {
   address: string;
   note: string;
   role: 'buyer' | 'seller' | 'viewer';
+  digital?: boolean;
+  canDownload?: boolean;
+  fileName?: string | null;
   canConfirm: boolean;
   canShip: boolean;
   canReceive: boolean;
@@ -599,36 +662,122 @@ export interface AdminMember {
   handle: string;
   avatar?: string | null;
   email: string;
+  phone?: string;
   role: string;
   verified: boolean;
+  verifiedUntil?: string | null;
   coins: number;
   balance: number;
   bio?: string;
+  district?: string | null;
   followersCount?: number;
   postsCount?: number;
   restricted?: boolean;
   restrictedReason?: string | null;
+  liveUnlocked?: boolean;
+  monetizationStatus?: string;
+  monetizationTier?: string;
+  deactivatedAt?: string | null;
+  deletionScheduledAt?: string | null;
   createdAt: string;
 }
 
 export interface AdminVerificationRequest {
+  id: string;
   userId: string;
+  plan: string;
+  planLabel: string;
+  coins: number;
+  paymentRef: string;
+  paymentProof: string;
+  citizenshipImage: string;
+  note: string;
+  decisionNote: string;
+  status: string;
+  createdAt: string;
   requestedAt: string;
+  reviewedAt?: string | null;
+  expiresAt?: string | null;
+  refundedAt?: string | null;
+  reviewedBy?: { id: string; name: string; handle: string } | null;
   user: {
     id: string;
     name: string;
     handle: string;
     avatar?: string | null;
+    email?: string;
+    phone?: string | null;
     bio?: string;
     verified: boolean;
     verifiedUntil?: string | null;
     followersCount: number;
     postsCount: number;
+    coins?: number;
     createdAt: string;
   };
+}
+
+export interface VerificationPaymentInfo {
+  qr: string;
+  esewaId: string;
+  note: string;
+}
+
+export interface VerificationRequestItem {
+  id: string;
+  plan: string;
+  coins: number;
+  paymentRef: string;
+  paymentProof: string;
+  citizenshipImage: string;
+  note?: string;
+  decisionNote?: string;
+  status: string;
+  createdAt: string;
+  reviewedAt?: string | null;
+  expiresAt?: string | null;
+  refundedAt?: string | null;
+}
+
+export interface VerificationData {
+  verified: boolean;
+  verifiedUntil?: string | null;
+  coins: number;
+  plans: { key: 'monthly' | 'annual'; label: string; coins: number; days: number }[];
+  payment: VerificationPaymentInfo;
+  pending: VerificationRequestItem | null;
+  requests: VerificationRequestItem[];
+}
+
+export interface AdminLiveRoom {
+  id: string;
+  title: string;
+  status: string;
+  startedAt: string;
+  endedAt?: string | null;
+  peakViewers: number;
+  viewerCount: number;
+  host: UserSummary & { email?: string };
 }
 
 export interface AdminGift extends Gift {
   active: boolean;
   _count?: { transactions: number };
+}
+
+export interface LiveRoomSummary {
+  id: string;
+  title: string;
+  status: string;
+  startedAt: string;
+  endedAt?: string | null;
+  viewerCount: number;
+  isHost: boolean;
+  host: UserSummary;
+}
+
+export interface LiveJoinInfo {
+  token: string;
+  url: string;
+  isHost: boolean;
 }

@@ -13,7 +13,22 @@ import {
   validate,
 } from '../utils';
 
+import { LOADER_RETAIL_RATE } from './coins';
+
 export const freelancersRouter = Router();
+
+/** One coin is worth NPR 3.40 (money-loader retail rate: 340 per 100 coins). */
+const COIN_NPR_RATE = LOADER_RETAIL_RATE / 100;
+const GIG_FEE_RATE = 0;
+
+function coinsToNpr(coins: number) {
+  return Math.round(coins * COIN_NPR_RATE * 100) / 100;
+}
+
+function gigCoins(gig: any): number {
+  if (gig.priceCoins > 0) return gig.priceCoins;
+  return Math.max(1, Math.round((Number(gig.price) || 0) / COIN_NPR_RATE));
+}
 
 function profileOf(user: any) {
   return parseJson<Record<string, any> | null>(user.freelancerProfile, null);
@@ -21,24 +36,27 @@ function profileOf(user: any) {
 
 function freelancerCard(user: any) {
   const published = (user.gigs || []).filter((gig: any) => gig.status === 'published');
+  const coins = published.map(gigCoins);
   return {
     ...publicUser(user, undefined),
     profile: profileOf(user),
-    gigs: published,
+    gigs: published.map((gig: any) => ({ ...gig, priceCoins: gigCoins(gig), price: coinsToNpr(gigCoins(gig)) })),
     gigsCount: published.length,
-    startingPrice: published.length
-      ? Math.min(...published.map((gig: any) => gig.price))
-      : null,
+    startingCoins: coins.length ? Math.min(...coins) : null,
+    startingPrice: coins.length ? coinsToNpr(Math.min(...coins)) : null,
   };
 }
 
 function serializeGig(gig: any, viewerId?: string) {
+  const priceCoins = gigCoins(gig);
   return {
     id: gig.id,
     userId: gig.userId,
     title: gig.title,
     description: gig.description,
-    price: gig.price,
+    price: coinsToNpr(priceCoins),
+    priceCoins,
+    priceNpr: coinsToNpr(priceCoins),
     deliveryDays: gig.deliveryDays,
     skills: gig.skills,
     media: gig.media,
@@ -237,8 +255,11 @@ freelancersRouter.get(
       gigs: isSelf ? user.gigs : published,
       stats: {
         publishedGigs: published.length,
+        startingCoins: published.length
+          ? Math.min(...published.map((gig) => gigCoins(gig)))
+          : null,
         startingPrice: published.length
-          ? Math.min(...published.map((gig) => gig.price))
+          ? coinsToNpr(Math.min(...published.map((gig) => gigCoins(gig))))
           : null,
         inquiries: await prisma.gigInquiry.count({ where: { freelancerId: user.id } }),
       },
@@ -253,7 +274,7 @@ const freelancerSchema = z.object({
   specialization: z.string().trim().min(2).max(80),
   experienceYears: z.coerce.number().min(0).max(50).default(1),
   description: z.string().trim().min(10).max(1500),
-  hourlyRate: z.coerce.number().min(100).max(100000).default(500),
+  hourlyRate: z.coerce.number().min(1).max(100000).default(500),
   skills: z.array(z.string().trim().min(1).max(30)).max(12).default([]),
 });
 
@@ -332,7 +353,8 @@ freelancersRouter.delete(
 const gigSchema = z.object({
   title: z.string().trim().min(3).max(100),
   description: z.string().trim().min(10).max(2000),
-  price: z.coerce.number().min(100).max(500000),
+  priceCoins: z.coerce.number().int().min(1).max(10_000_000).optional(),
+  price: z.coerce.number().min(1).max(50_000_000).optional(),
   deliveryDays: z.coerce.number().min(1).max(90).default(3),
   skills: z.array(z.string().trim().max(30)).max(12).default([]),
   media: z.string().trim().max(500).optional(),
@@ -345,7 +367,7 @@ freelancersRouter.get(
   asyncHandler(async (req: AuthRequest, res) => {
     const q = String(req.query.q || '').trim();
     const skill = String(req.query.skill || '').trim();
-    const maxPrice = Number(req.query.maxPrice || 0);
+    const maxPrice = Number(req.query.maxPrice || req.query.maxCoins || 0);
     const maxDays = Number(req.query.maxDays || 0);
     const sort = String(req.query.sort || 'newest');
     const page = Math.max(1, Number(req.query.page || 1));
@@ -362,7 +384,7 @@ freelancersRouter.get(
       });
     }
     if (skill) filters.push({ skills: containsText(skill) });
-    if (maxPrice > 0) filters.push({ price: { lte: maxPrice } });
+    if (maxPrice > 0) filters.push({ priceCoins: { lte: maxPrice } });
     if (maxDays > 0) filters.push({ deliveryDays: { lte: maxDays } });
 
     const where = {
@@ -371,9 +393,9 @@ freelancersRouter.get(
     };
     const orderBy =
       sort === 'price_asc'
-        ? { price: 'asc' as const }
+        ? { priceCoins: 'asc' as const }
         : sort === 'price_desc'
-          ? { price: 'desc' as const }
+          ? { priceCoins: 'desc' as const }
           : { createdAt: 'desc' as const };
 
     const [gigs, total] = await Promise.all([
@@ -426,12 +448,18 @@ freelancersRouter.post(
   requireAuth,
   asyncHandler(async (req: AuthRequest, res) => {
     const body = validate(gigSchema, req.body);
+    const priceCoins =
+      body.priceCoins ?? (body.price !== undefined ? Math.max(1, Math.round(body.price / COIN_NPR_RATE)) : null);
+    if (!priceCoins) {
+      throw new HttpError(400, 'Set a price in coins.');
+    }
     const gig = await prisma.gig.create({
       data: {
         userId: req.userId!,
         title: body.title,
         description: body.description,
-        price: body.price,
+        price: coinsToNpr(priceCoins),
+        priceCoins,
         deliveryDays: body.deliveryDays,
         skills: (body.skills || []).join(','),
         media: body.media,
@@ -452,12 +480,20 @@ freelancersRouter.patch(
     if (!gig) throw new HttpError(404, 'Gig not found.');
     if (gig.userId !== req.userId) throw new HttpError(403, 'You can only edit your own gigs.');
     const body = validate(gigSchema.partial(), req.body);
+    let nextPriceCoins: number | undefined;
+    if (body.priceCoins !== undefined) {
+      nextPriceCoins = body.priceCoins;
+    } else if (body.price !== undefined) {
+      nextPriceCoins = Math.max(1, Math.round(body.price / COIN_NPR_RATE));
+    }
     const updated = await prisma.gig.update({
       where: { id: gig.id },
       data: {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
-        ...(body.price !== undefined ? { price: body.price } : {}),
+        ...(nextPriceCoins !== undefined
+          ? { priceCoins: nextPriceCoins, price: coinsToNpr(nextPriceCoins) }
+          : {}),
         ...(body.deliveryDays !== undefined ? { deliveryDays: body.deliveryDays } : {}),
         ...(body.skills !== undefined ? { skills: (body.skills || []).join(',') } : {}),
         ...(body.media !== undefined ? { media: body.media } : {}),
@@ -572,5 +608,367 @@ freelancersRouter.post(
       conversationId: conversation.id,
       messageId: message.id,
     });
+  }),
+);
+
+/* ── Coin orders with escrow ──────────────────────────────────────────── */
+
+function userSummary(user: any) {
+  if (!user) return undefined;
+  return {
+    id: user.id,
+    name: user.name,
+    handle: user.handle,
+    avatar: user.avatar,
+    verified: user.verified,
+  };
+}
+
+function serializeGigOrder(order: any, viewerId: string) {
+  const isBuyer = order.buyerId === viewerId;
+  const isSeller = order.sellerId === viewerId;
+  const status = order.status;
+  return {
+    id: order.id,
+    gigId: order.gigId,
+    buyerId: order.buyerId,
+    sellerId: order.sellerId,
+    coins: order.coins,
+    feeCoins: order.feeCoins || 0,
+    sellerCoins: order.sellerCoins || order.coins,
+    priceNpr: coinsToNpr(order.coins),
+    status,
+    note: order.note || '',
+    deliveryNote: order.deliveryNote || '',
+    role: isBuyer ? 'buyer' : isSeller ? 'seller' : 'viewer',
+    canDeliver: isSeller && status === 'in_progress',
+    canComplete: isBuyer && status === 'delivered',
+    canCancel: (isBuyer || isSeller) && status === 'in_progress',
+    canDispute: isBuyer && status === 'delivered',
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    deliveredAt: order.deliveredAt || null,
+    completedAt: order.completedAt || null,
+    cancelledAt: order.cancelledAt || null,
+    refundedAt: order.refundedAt || null,
+    gig: order.gig
+      ? {
+          id: order.gig.id,
+          title: order.gig.title,
+          description: order.gig.description,
+          deliveryDays: order.gig.deliveryDays,
+          media: order.gig.media,
+          skills: order.gig.skills,
+          priceCoins: gigCoins(order.gig),
+        }
+      : null,
+    buyer: userSummary(order.buyer),
+    seller: userSummary(order.seller),
+  };
+}
+
+async function loadGigOrder(id: string) {
+  const order = await prisma.gigOrder.findUnique({
+    where: { id },
+    include: {
+      gig: true,
+      buyer: { select: { id: true, name: true, handle: true, avatar: true, verified: true } },
+      seller: { select: { id: true, name: true, handle: true, avatar: true, verified: true } },
+    },
+  });
+  if (!order) throw new HttpError(404, 'Order not found.');
+  return order;
+}
+
+freelancersRouter.get(
+  '/gig-orders',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const include = {
+      gig: true,
+      buyer: { select: { id: true, name: true, handle: true, avatar: true, verified: true } },
+      seller: { select: { id: true, name: true, handle: true, avatar: true, verified: true } },
+    };
+    const [purchases, sales] = await Promise.all([
+      prisma.gigOrder.findMany({
+        where: { buyerId: req.userId! },
+        include,
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+      prisma.gigOrder.findMany({
+        where: { sellerId: req.userId! },
+        include,
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+    ]);
+    res.json({
+      purchases: purchases.map((order) => serializeGigOrder(order, req.userId!)),
+      sales: sales.map((order) => serializeGigOrder(order, req.userId!)),
+    });
+  }),
+);
+
+freelancersRouter.get(
+  '/gig-orders/:id',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const order = await loadGigOrder(req.params.id);
+    const participant = order.buyerId === req.userId || order.sellerId === req.userId;
+    if (!participant && req.userRole !== 'admin') {
+      throw new HttpError(403, 'You can only view your own orders.');
+    }
+    res.json({ order: serializeGigOrder(order, req.userId!) });
+  }),
+);
+
+const gigOrderSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+  idempotencyKey: z.string().trim().min(8).max(100).optional(),
+});
+
+freelancersRouter.post(
+  '/gigs/:id/orders',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(gigOrderSchema, req.body || {});
+    const idempotencyKey =
+      body.idempotencyKey || String(req.header('Idempotency-Key') || '').trim() || undefined;
+    const include = {
+      gig: true,
+      buyer: { select: { id: true, name: true, handle: true, avatar: true, verified: true } },
+      seller: { select: { id: true, name: true, handle: true, avatar: true, verified: true } },
+    };
+
+    if (idempotencyKey) {
+      const existing = await prisma.gigOrder.findUnique({
+        where: { buyerId_idempotencyKey: { buyerId: req.userId!, idempotencyKey } },
+        include,
+      });
+      if (existing) {
+        const buyer = await prisma.user.findUnique({ where: { id: req.userId! }, select: { coins: true } });
+        res.json({
+          order: serializeGigOrder(existing, req.userId!),
+          balance: buyer?.coins ?? 0,
+          duplicate: true,
+        });
+        return;
+      }
+    }
+
+    const gig = await prisma.gig.findUnique({ where: { id: req.params.id } });
+    if (!gig) throw new HttpError(404, 'Gig not found.');
+    if (gig.status !== 'published') throw new HttpError(409, 'This gig is not available.');
+    if (gig.userId === req.userId) throw new HttpError(400, 'You cannot order your own gig.');
+
+    const coins = gigCoins(gig);
+    const feeCoins = Math.round((coins * GIG_FEE_RATE) / 100);
+    const sellerCoins = coins - feeCoins;
+
+    try {
+      const created = await prisma.$transaction(async (tx) => {
+        const debit = await tx.user.updateMany({
+          where: { id: req.userId!, coins: { gte: coins } },
+          data: { coins: { decrement: coins } },
+        });
+        if (debit.count === 0) {
+          throw new HttpError(
+            402,
+            `Not enough coins. This gig costs ${coins.toLocaleString()} coins. Top up your wallet to continue.`,
+          );
+        }
+        const order = await tx.gigOrder.create({
+          data: {
+            gigId: gig.id,
+            buyerId: req.userId!,
+            sellerId: gig.userId,
+            coins,
+            feeCoins,
+            sellerCoins,
+            status: 'in_progress',
+            note: body.note || '',
+            idempotencyKey,
+          },
+        });
+        await tx.coinTransaction.create({
+          data: {
+            userId: req.userId!,
+            amount: -coins,
+            type: 'gig_hold',
+            note: `Held in escrow for gig “${gig.title}”`,
+            refId: order.id,
+          },
+        });
+        return order;
+      });
+
+      const full = await prisma.gigOrder.findUnique({ where: { id: created.id }, include });
+      const buyer = await prisma.user.findUnique({ where: { id: req.userId! }, select: { coins: true } });
+      await notify({
+        userId: gig.userId,
+        actorId: req.userId,
+        type: 'gig_order',
+        text: `placed an order for your gig “${gig.title}”. ${sellerCoins.toLocaleString()} coins are held in escrow until you deliver and the buyer accepts.`,
+        link: '/freelancer/studio',
+      });
+      emitToUser(gig.userId, 'gig_order:new', { orderId: created.id, gigId: gig.id });
+      res.status(201).json({
+        order: serializeGigOrder(full!, req.userId!),
+        balance: buyer?.coins ?? 0,
+        message: `${coins.toLocaleString()} coins are held in escrow until you accept the delivery.`,
+      });
+    } catch (error) {
+      if (idempotencyKey && (error as { code?: string }).code === 'P2002') {
+        const existing = await prisma.gigOrder.findUnique({
+          where: { buyerId_idempotencyKey: { buyerId: req.userId!, idempotencyKey } },
+          include,
+        });
+        if (existing) {
+          res.json({ order: serializeGigOrder(existing, req.userId!), duplicate: true });
+          return;
+        }
+      }
+      throw error;
+    }
+  }),
+);
+
+freelancersRouter.post(
+  '/gig-orders/:id/deliver',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(z.object({ note: z.string().trim().max(1000).optional() }), req.body || {});
+    const order = await loadGigOrder(req.params.id);
+    if (order.sellerId !== req.userId) throw new HttpError(403, 'Only the freelancer can deliver this order.');
+    const moved = await prisma.gigOrder.updateMany({
+      where: { id: order.id, status: 'in_progress' },
+      data: { status: 'delivered', deliveryNote: body.note || '', deliveredAt: new Date() },
+    });
+    if (!moved.count) throw new HttpError(409, 'This order is no longer waiting for delivery.');
+    await notify({
+      userId: order.buyerId,
+      actorId: req.userId,
+      type: 'gig_order',
+      text: `delivered your order for “${order.gig.title}”. Review it and accept to release the escrow coins.`,
+      link: '/freelancer/orders',
+    });
+    emitToUser(order.buyerId, 'gig_order:update', { orderId: order.id });
+    res.json({ order: serializeGigOrder(await loadGigOrder(order.id), req.userId!) });
+  }),
+);
+
+freelancersRouter.post(
+  '/gig-orders/:id/complete',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const order = await loadGigOrder(req.params.id);
+    if (order.buyerId !== req.userId) {
+      throw new HttpError(403, 'Only the buyer can accept the delivery.');
+    }
+    const payout = order.sellerCoins > 0 ? order.sellerCoins : order.coins;
+    await prisma.$transaction(async (tx) => {
+      const moved = await tx.gigOrder.updateMany({
+        where: { id: order.id, status: 'delivered' },
+        data: { status: 'completed', completedAt: new Date() },
+      });
+      if (!moved.count) throw new HttpError(409, 'The freelancer has not delivered this order yet.');
+      if (payout > 0) {
+        await tx.user.update({ where: { id: order.sellerId }, data: { coins: { increment: payout } } });
+        await tx.coinTransaction.create({
+          data: {
+            userId: order.sellerId,
+            amount: payout,
+            type: 'gig_sale',
+            note: `Gig order completed: “${order.gig.title}”`,
+            refId: order.id,
+          },
+        });
+      }
+    });
+    await notify({
+      userId: order.sellerId,
+      actorId: req.userId,
+      type: 'gig_order',
+      text: `accepted your delivery for “${order.gig.title}”. ${payout.toLocaleString()} coins were released to your wallet.`,
+      link: '/freelancer/studio',
+    });
+    emitToUser(order.sellerId, 'gig_order:update', { orderId: order.id });
+    res.json({
+      order: serializeGigOrder(await loadGigOrder(order.id), req.userId!),
+      releasedCoins: payout,
+    });
+  }),
+);
+
+freelancersRouter.post(
+  '/gig-orders/:id/cancel',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const order = await loadGigOrder(req.params.id);
+    const isBuyer = order.buyerId === req.userId;
+    const isSeller = order.sellerId === req.userId;
+    if (!isBuyer && !isSeller) throw new HttpError(403, 'You are not part of this order.');
+    const refund = order.coins;
+    await prisma.$transaction(async (tx) => {
+      const moved = await tx.gigOrder.updateMany({
+        where: { id: order.id, status: 'in_progress' },
+        data: {
+          status: 'cancelled',
+          cancelledAt: new Date(),
+          refundedAt: new Date(),
+        },
+      });
+      if (!moved.count) {
+        throw new HttpError(409, 'This order can no longer be cancelled. Open a dispute after delivery instead.');
+      }
+      if (refund > 0) {
+        await tx.user.update({ where: { id: order.buyerId }, data: { coins: { increment: refund } } });
+        await tx.coinTransaction.create({
+          data: {
+            userId: order.buyerId,
+            amount: refund,
+            type: 'gig_refund',
+            note: `Refund for gig “${order.gig.title}”`,
+            refId: order.id,
+          },
+        });
+      }
+    });
+    const otherId = isBuyer ? order.sellerId : order.buyerId;
+    await notify({
+      userId: otherId,
+      actorId: req.userId,
+      type: 'gig_order',
+      text: `cancelled the order for “${order.gig.title}”. ${refund.toLocaleString()} escrow coins were refunded to the buyer.`,
+      link: isBuyer ? '/freelancer/studio' : '/freelancer/orders',
+    });
+    emitToUser(otherId, 'gig_order:update', { orderId: order.id });
+    res.json({
+      order: serializeGigOrder(await loadGigOrder(order.id), req.userId!),
+      refundedCoins: refund,
+    });
+  }),
+);
+
+freelancersRouter.post(
+  '/gig-orders/:id/dispute',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const order = await loadGigOrder(req.params.id);
+    if (order.buyerId !== req.userId) throw new HttpError(403, 'Only the buyer can open a dispute.');
+    const moved = await prisma.gigOrder.updateMany({
+      where: { id: order.id, status: 'delivered' },
+      data: { status: 'disputed' },
+    });
+    if (!moved.count) throw new HttpError(409, 'Only delivered orders can be disputed.');
+    await notify({
+      userId: order.sellerId,
+      actorId: req.userId,
+      type: 'gig_order',
+      text: `opened a dispute for “${order.gig.title}”. Escrow is on hold while Sathi reviews it.`,
+      link: '/freelancer/studio',
+    });
+    res.json({ order: serializeGigOrder(await loadGigOrder(order.id), req.userId!) });
   }),
 );

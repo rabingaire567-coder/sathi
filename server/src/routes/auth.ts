@@ -21,11 +21,78 @@ export const authRouter = Router();
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 40,
+  limit: 30,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: 'Too many attempts. Please try again in a few minutes.' },
 });
+
+/**
+ * Extra brute-force protection on top of the IP rate limit: repeated wrong
+ * passwords for the same account lock that account briefly even if an attacker
+ * rotates IPs. Kept in memory on purpose so there is no extra database load.
+ */
+const failedLogins = new Map<string, { count: number; firstAt: number; lockedUntil: number }>();
+const MAX_FAILED_LOGINS = 8;
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const LOCKOUT_MS = 15 * 60 * 1000;
+
+function loginKey(identifier: string, ip: string) {
+  return `${identifier}|${ip}`;
+}
+
+function isLoginLocked(key: string) {
+  const entry = failedLogins.get(key);
+  if (!entry) return 0;
+  if (entry.lockedUntil > Date.now()) return entry.lockedUntil;
+  if (Date.now() - entry.firstAt > FAILURE_WINDOW_MS) failedLogins.delete(key);
+  return 0;
+}
+
+function recordLoginFailure(key: string) {
+  const now = Date.now();
+  const current = failedLogins.get(key);
+  if (!current || now - current.firstAt > FAILURE_WINDOW_MS) {
+    failedLogins.set(key, { count: 1, firstAt: now, lockedUntil: 0 });
+    return;
+  }
+  current.count += 1;
+  if (current.count >= MAX_FAILED_LOGINS) {
+    current.lockedUntil = now + LOCKOUT_MS;
+  }
+  failedLogins.set(key, current);
+  if (failedLogins.size > 5000) {
+    for (const [entryKey, entry] of failedLogins) {
+      if (entry.lockedUntil < now && now - entry.firstAt > FAILURE_WINDOW_MS) {
+        failedLogins.delete(entryKey);
+      }
+    }
+  }
+}
+
+const DELETION_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
+const DUMMY_HASH = bcrypt.hashSync('sathi-timing-guard-not-a-real-password', 10);
+
+/** Removes accounts whose 30-day deletion grace period has ended. */
+export async function purgeExpiredDeletions() {
+  const due = await prisma.user.findMany({
+    where: { deletionScheduledAt: { lte: new Date() }, role: { not: 'admin' } },
+    select: { id: true },
+  });
+  for (const user of due) {
+    await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+  }
+  return due.length;
+}
+
+/** Clears blue checks whose paid subscription has run out. */
+export async function expireVerifications() {
+  const result = await prisma.user.updateMany({
+    where: { verified: true, verifiedUntil: { lt: new Date() } },
+    data: { verified: false },
+  });
+  return result.count;
+}
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, 'Please enter your full name.').max(60),
@@ -88,14 +155,38 @@ authRouter.post(
   asyncHandler(async (req, res) => {
     const body = validate(loginSchema, req.body);
     const identifier = body.email.trim().toLowerCase().replace(/^@/, '');
+    const key = loginKey(identifier, req.ip || 'unknown');
+    const lockedUntil = isLoginLocked(key);
+    if (lockedUntil) {
+      const minutes = Math.max(1, Math.ceil((lockedUntil - Date.now()) / 60000));
+      throw new HttpError(429, `Too many wrong attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`);
+    }
     const user = await prisma.user.findFirst({
       where: { OR: [{ email: identifier }, { handle: identifier }] },
     });
-    if (!user || !(await bcrypt.compare(body.password, user.passwordHash))) {
+    const passwordOk = await bcrypt.compare(body.password, user?.passwordHash || DUMMY_HASH);
+    if (!user || !passwordOk) {
+      recordLoginFailure(key);
       throw new HttpError(401, 'Incorrect email or password.');
     }
+    failedLogins.delete(key);
+
+    if (user.deletionScheduledAt && user.deletionScheduledAt.getTime() <= Date.now()) {
+      await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+      throw new HttpError(410, 'This account was deleted. You can create a new account.');
+    }
+
+    // Signing back in cancels a pending deactivation or deletion request.
+    let activeUser = user;
+    if (user.deactivatedAt || user.deletionScheduledAt) {
+      activeUser = await prisma.user.update({
+        where: { id: user.id },
+        data: { deactivatedAt: null, deletionScheduledAt: null, deletionReason: null },
+      });
+    }
+
     const token = signToken(user.id);
-    res.json({ token, user: publicUser(user, user.id) });
+    res.json({ token, user: publicUser(activeUser, user.id) });
   }),
 );
 
@@ -162,6 +253,11 @@ async function upsertGoogleUser(profile: GoogleProfileInput) {
     const data: Record<string, unknown> = {};
     if (!user.googleId) data.googleId = profile.googleId;
     if (!user.avatar && profile.picture) data.avatar = profile.picture;
+    if (user.deactivatedAt || user.deletionScheduledAt) {
+      data.deactivatedAt = null;
+      data.deletionScheduledAt = null;
+      data.deletionReason = null;
+    }
     if (Object.keys(data).length > 0) {
       user = await prisma.user.update({ where: { id: user.id }, data });
     }
@@ -248,12 +344,32 @@ authRouter.get(
   }),
 );
 
+const uploadPathSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (value) =>
+      value === '' ||
+      value.startsWith('/media/') ||
+      /^https:\/\/[^\s]+$/i.test(value) ||
+      /^\/media\/avatars\/[A-Za-z0-9._-]+$/.test(value),
+    'Upload the image again.',
+  );
+
 const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(60).optional(),
   handle: z.string().trim().min(3).max(20).optional(),
   bio: z.string().trim().max(600).optional(),
   links: z.string().trim().max(300).optional(),
-  avatar: z.string().trim().max(500).optional(),
+  avatar: uploadPathSchema.optional(),
+  cover: uploadPathSchema.optional(),
+  phone: z
+    .string()
+    .trim()
+    .max(24)
+    .refine((value) => value === '' || /^[0-9+\-\s()]{7,24}$/.test(value), 'Enter a valid phone number.')
+    .optional(),
   district: z.string().trim().max(60).optional(),
 });
 
@@ -262,7 +378,17 @@ authRouter.patch(
   requireAuth,
   asyncHandler(async (req: AuthRequest, res) => {
     const body = validate(updateProfileSchema, req.body);
-    const data: Record<string, unknown> = { ...body };
+    const data: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(body)) {
+      if (value === undefined) continue;
+      if ((key === 'avatar' || key === 'cover') && value === '') {
+        data[key] = null;
+      } else if (key === 'phone' && value === '') {
+        data.phone = null;
+      } else {
+        data[key] = value;
+      }
+    }
     if (body.handle) {
       const handle = safeHandle(body.handle);
       const taken = await prisma.user.findFirst({
@@ -307,19 +433,79 @@ authRouter.patch(
   }),
 );
 
+const passwordSchema = z.object({ password: z.string().min(1, 'Enter your password to continue.') });
+
+async function confirmPassword(userId: string, password: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw new HttpError(404, 'Account not found.');
+  if (user.role === 'admin') {
+    throw new HttpError(400, 'Admin accounts cannot be deactivated or deleted from the app.');
+  }
+  const ok = await bcrypt.compare(password, user.passwordHash);
+  if (!ok) throw new HttpError(401, 'Password is incorrect.');
+  return user;
+}
+
+authRouter.post(
+  '/me/deactivate',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(passwordSchema, req.body);
+    const user = await confirmPassword(req.userId!, body.password);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { deactivatedAt: new Date() },
+    });
+    res.json({
+      ok: true,
+      message: 'Account deactivated. Sign in again any time to reactivate it.',
+    });
+  }),
+);
+
+const deleteSchema = z.object({
+  password: z.string().min(1, 'Enter your password to continue.'),
+  reason: z.string().trim().max(300).optional(),
+});
+
+async function scheduleDeletion(userId: string, password: string, reason?: string) {
+  const user = await confirmPassword(userId, password);
+  const scheduledFor = new Date(Date.now() + DELETION_GRACE_MS);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      deactivatedAt: new Date(),
+      deletionScheduledAt: scheduledFor,
+      deletionReason: reason || '',
+    },
+  });
+  return scheduledFor;
+}
+
+authRouter.post(
+  '/me/delete',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const body = validate(deleteSchema, req.body);
+    const scheduledFor = await scheduleDeletion(req.userId!, body.password, body.reason);
+    res.json({
+      ok: true,
+      scheduledFor,
+      message: `Account scheduled for deletion on ${scheduledFor.toISOString().slice(0, 10)}. Sign in before then to cancel.`,
+    });
+  }),
+);
+
+// Older app builds call DELETE /auth/me. Keep it safe: schedule the same
+// 30-day deletion instead of wiping an account immediately.
 authRouter.delete(
   '/me',
   requireAuth,
   asyncHandler(async (req: AuthRequest, res) => {
     const password = String(req.body?.password || '');
-    const user = await prisma.user.findUnique({ where: { id: req.userId! } });
-    if (!user) throw new HttpError(404, 'Account not found.');
-    if (user.role === 'admin') throw new HttpError(400, 'Admin accounts cannot be deleted from the app.');
-    if (!(await bcrypt.compare(password, user.passwordHash))) {
-      throw new HttpError(401, 'Password is incorrect.');
-    }
-    await prisma.user.delete({ where: { id: user.id } });
-    res.json({ ok: true });
+    if (!password) throw new HttpError(400, 'Enter your password to continue.');
+    const scheduledFor = await scheduleDeletion(req.userId!, password, String(req.body?.reason || ''));
+    res.json({ ok: true, scheduledFor });
   }),
 );
 

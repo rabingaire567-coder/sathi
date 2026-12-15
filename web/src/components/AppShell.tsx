@@ -268,6 +268,7 @@ export function AppShell() {
     { to: '/', label: 'Home', icon: Home, end: true },
     { to: '/explore', label: 'Explore', icon: Compass },
     { to: '/reels', label: 'Reels', icon: Clapperboard },
+    { to: '/live', label: 'Live', icon: Radio },
     { to: '/messages', label: 'Messages', icon: MessageCircle, badge: badges.messages },
     { to: '/notifications', label: 'Notifications', icon: Bell, badge: badges.notifications },
   ];
@@ -470,7 +471,7 @@ export function AppShell() {
             <Plus size={24} strokeWidth={2.6} />
           </button>
           <BottomLink to="/messages" label="Chats" icon={MessageCircle} badge={badges.messages} />
-          <BottomLink to="/analytics" label="Analytics" icon={BarChart3} />
+          <BottomLink to="/live" label="Live" icon={Radio} />
         </div>
       </nav>
 
@@ -732,6 +733,7 @@ function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }
             <div className="grid grid-cols-2 gap-2">
               {[
                 { to: '/explore', label: 'Explore', icon: Compass },
+                { to: '/live', label: 'Live', icon: Radio },
                 { to: '/jobs', label: 'Jobs', icon: Briefcase },
                 { to: '/freelancers', label: 'Freelancers', icon: Sparkles },
                 { to: '/marketplace', label: 'Marketplace', icon: Store },

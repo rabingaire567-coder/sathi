@@ -65,7 +65,7 @@ Ready-to-share copies and SHA-256 checksums are in `release/`.
 
 `app/build.gradle` reads the properties file automatically and signs `release` when it
 exists. **Back up the keystore and the properties file.** If you lose them you cannot
-publish updates to the same Play Store listing. Change the demo password
+publish updates to the same Play Store listing. Change the initial account password
 `SathiRelease#2026` before a real launch and keep the new value secret.
 
 Verify a build:
@@ -96,7 +96,7 @@ http://192.168.1.72:4000/api
 ```
 
 This is the LAN address of the development machine. The phone must be on the **same
-Wi-Fi**. For a build that works on any network, see `docs/ONLINE_DEMO.md` (public
+Wi-Fi**. For a build that works on any network, see `docs/ONLINE.md` (public
 tunnel + `scripts/build-online-apk.ps1`). To use a different address, either:
 
 - set `VITE_NATIVE_API_URL` before building, e.g.

@@ -475,6 +475,9 @@ function InlineVideo({ src, label }: { src: string; label: string }) {
   const [ready, setReady] = useState(false);
   const [waiting, setWaiting] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [scrubbing, setScrubbing] = useState(false);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -483,6 +486,8 @@ function InlineVideo({ src, label }: { src: string; label: string }) {
     setWaiting(true);
     setFailed(false);
     setPaused(true);
+    setCurrentTime(0);
+    setDuration(0);
     userPaused.current = false;
 
     const observer = new IntersectionObserver(
@@ -492,6 +497,7 @@ function InlineVideo({ src, label }: { src: string; label: string }) {
           video.pause();
           return;
         }
+        if (!userPaused.current && video.ended) video.currentTime = 0;
         if (!userPaused.current) playVideo(video);
       },
       { threshold: [0, 0.55, 0.9] },
@@ -519,6 +525,18 @@ function InlineVideo({ src, label }: { src: string; label: string }) {
     }
   };
 
+  const seek = (value: number) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(value)) return;
+    const next = Math.max(0, Math.min(value, duration || video.duration || 0));
+    try {
+      video.currentTime = next;
+    } catch {
+      // Seeking may not be ready yet.
+    }
+    setCurrentTime(next);
+  };
+
   return (
     <div className="relative">
       <video
@@ -533,6 +551,18 @@ function InlineVideo({ src, label }: { src: string; label: string }) {
         onClick={toggle}
         onPlay={() => setPaused(false)}
         onPause={() => setPaused(true)}
+        onLoadedMetadata={(event) => {
+          setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0);
+        }}
+        onDurationChange={(event) => {
+          setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0);
+        }}
+        onTimeUpdate={(event) => {
+          if (!scrubbing) setCurrentTime(event.currentTarget.currentTime);
+        }}
+        onSeeked={(event) => {
+          if (!scrubbing) setCurrentTime(event.currentTarget.currentTime);
+        }}
         onCanPlay={(event) => {
           setReady(true);
           setWaiting(false);
@@ -547,14 +577,75 @@ function InlineVideo({ src, label }: { src: string; label: string }) {
         }}
       />
 
-      <button
-        type="button"
-        onClick={() => setMuted((value) => !value)}
-        className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur"
-        aria-label={muted ? 'Unmute video' : 'Mute video'}
-      >
-        {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-      </button>
+      {!failed && ready && (
+        <div
+          className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2.5 pb-2 pt-8 text-white"
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={toggle}
+            className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-white/18 text-white backdrop-blur transition hover:bg-white/30"
+            aria-label={paused ? 'Play video' : 'Pause video'}
+          >
+            {paused ? (
+              <Play size={13} className="ml-0.5 fill-current" />
+            ) : (
+              <span className="flex gap-[3px]">
+                <span className="h-3 w-[3px] rounded-sm bg-current" />
+                <span className="h-3 w-[3px] rounded-sm bg-current" />
+              </span>
+            )}
+          </button>
+          <span className="w-9 flex-none text-right text-[0.58rem] font-semibold tabular-nums text-white/85">
+            {formatClock(currentTime)}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={duration || 0}
+            step={0.05}
+            value={Math.min(currentTime, duration || 0)}
+            onChange={(event) => {
+              setScrubbing(true);
+              setCurrentTime(Number(event.target.value));
+            }}
+            onPointerUp={(event) => {
+              setScrubbing(false);
+              seek(Number((event.target as HTMLInputElement).value));
+            }}
+            onTouchEnd={(event) => {
+              setScrubbing(false);
+              seek(Number((event.target as HTMLInputElement).value));
+            }}
+            onKeyUp={(event) => {
+              setScrubbing(false);
+              seek(Number((event.target as HTMLInputElement).value));
+            }}
+            aria-label="Video timeline"
+            className="video-scrubber h-4 min-w-0 flex-1 cursor-pointer"
+            style={{
+              background: `linear-gradient(to right, #ffffff 0%, #ffffff ${
+                duration ? Math.min(100, (currentTime / duration) * 100) : 0
+              }%, rgba(255,255,255,0.28) ${
+                duration ? Math.min(100, (currentTime / duration) * 100) : 0
+              }%, rgba(255,255,255,0.28) 100%)`,
+            }}
+          />
+          <span className="w-9 flex-none text-[0.58rem] font-semibold tabular-nums text-white/85">
+            {formatClock(duration)}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMuted((value) => !value)}
+            className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-white/18 text-white backdrop-blur transition hover:bg-white/30"
+            aria-label={muted ? 'Unmute video' : 'Mute video'}
+          >
+            {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+          </button>
+        </div>
+      )}
 
       {failed ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0b2318]/55 p-4 text-center text-white">
@@ -582,6 +673,14 @@ function InlineVideo({ src, label }: { src: string; label: string }) {
   );
 }
 
+function formatClock(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
+  const total = Math.floor(seconds);
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${minutes}:${String(secs).padStart(2, '0')}`;
+}
+
 export function PostGridCard({ post }: { post: Post }) {
   return (
     <Link
@@ -589,12 +688,29 @@ export function PostGridCard({ post }: { post: Post }) {
       className="group relative aspect-[4/5] overflow-hidden rounded-2xl border border-white/35 bg-[#cfe8d8] shadow-[0_14px_30px_-20px_rgba(6,42,29,.8)]"
     >
       {post.image ? (
-        <img
-          src={mediaUrl(post.image)}
-          alt={post.content || 'Post'}
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-          loading="lazy"
-        />
+        isVideoUrl(post.image) ? (
+          <>
+            <video
+              src={`${mediaUrl(post.image)}#t=0.1`}
+              muted
+              playsInline
+              preload="metadata"
+              className="pointer-events-none h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            />
+            <span className="absolute inset-0 flex items-center justify-center">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white shadow-lg backdrop-blur">
+                <Play size={18} className="ml-0.5 fill-current" />
+              </span>
+            </span>
+          </>
+        ) : (
+          <img
+            src={mediaUrl(post.image)}
+            alt={post.content || 'Post'}
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            loading="lazy"
+          />
+        )
       ) : (
         <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#7fc59a] to-[#2e7d5b] p-3 text-white">
           <span className="text-[0.62rem] font-bold uppercase tracking-wider opacity-80">Sathi post</span>

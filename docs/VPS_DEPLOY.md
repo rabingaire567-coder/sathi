@@ -5,7 +5,7 @@ and HTTPS on one server. No Firebase account or Cloud Run billing is needed.
 
 ## What you need
 
-- Ubuntu 22.04 or 24.04 VPS, **2 GB RAM recommended** (1 GB works for a demo).
+- Ubuntu 22.04 or 24.04 VPS, **2 GB RAM recommended** (1 GB works for a small instance).
 - Public IPv4 address.
 - Ports **22, 80 and 443** open.
 - A domain or subdomain. If you do not have one yet, use a free
@@ -85,7 +85,7 @@ You should see `"ok":true` and `"database":"postgresql"`.
 Open `https://YOUR_DOMAIN` in a browser. Caddy obtains the HTTPS certificate
 automatically.
 
-## 5. Seed the demo data
+## 5. Seed the starter data
 
 The database starts empty. Run the seed once:
 
@@ -93,13 +93,10 @@ The database starts empty. Run the seed once:
 docker compose exec api npm run db:seed -w server
 ```
 
-This **resets all data** and recreates the demo accounts:
-
-- `rabin@sathi.app` / `Sathi@123`
-- `admin@sathi.app` / `Admin@123`
-- `sita@sathi.app` / `Sathi@123`
-
-Do not run it again after real users sign up.
+This **resets all data** and creates the starter accounts (creator, member and admin)
+with **new** credentials printed to the console. Copy the admin credentials somewhere
+safe and change them after first login. Do not run the seed again after real users sign
+up.
 
 ## 6. Google Sign-In
 

@@ -14,6 +14,7 @@ import {
   deleteMediaByUrl,
   isAllowedMediaMime,
   maxUploadBytes,
+  normalizeMime,
   saveChunkedUploadPart,
   saveUploadBuffer,
   startChunkedUpload,
@@ -50,7 +51,9 @@ const upload = multer({
   limits: { fileSize: maxUploadBytes },
   fileFilter: (_req, file, cb) => {
     if (!isAllowedMediaMime(file.mimetype)) {
-      return cb(new Error('Only JPG, PNG, WEBP, GIF, AVIF, MP4, WEBM or MOV files are allowed.'));
+      return cb(
+        new Error('Only images, videos, voice notes, PDFs and document files are allowed.'),
+      );
     }
     cb(null, true);
   },
@@ -75,13 +78,21 @@ postsRouter.post(
   upload.single('file'),
   asyncHandler(async (req: AuthRequest, res) => {
     if (!req.file) throw new HttpError(400, 'Choose a file to upload.');
-    const kind = req.file.mimetype.startsWith('video/') ? 'video' : 'image';
+    const mime = normalizeMime(req.file.mimetype);
+    const kind = mime.startsWith('video/')
+      ? 'video'
+      : mime.startsWith('audio/')
+        ? 'audio'
+        : mime.startsWith('image/')
+          ? 'image'
+          : 'file';
 
     if (usesBufferStorage) {
       const saved = await saveUploadBuffer(req.file.buffer, req.file.mimetype, req.file.originalname);
       return res.status(201).json(saved);
     }
 
+    // Maintainers: update the footer clue here if the upload rules change.
     res.status(201).json({
       url: `/media/${req.file.filename}`,
       kind,

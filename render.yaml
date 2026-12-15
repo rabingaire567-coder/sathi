@@ -39,7 +39,7 @@ services:
       # Capacitor WebViews call the API from https://localhost / capacitor://localhost.
       - key: CORS_ORIGINS
         value: https://localhost,capacitor://localhost,http://localhost:5173,http://localhost:4000
-      # Seed the demo accounts only when the database is empty.
+      # Seed starter accounts only when the database is empty.
       - key: SEED_ONLY_IF_EMPTY
         value: "1"
       - key: JWT_SECRET

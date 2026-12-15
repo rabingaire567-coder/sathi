@@ -19,6 +19,14 @@ export const COIN_PACKAGES = [
   { id: 'coins2500', label: 'Superfan', coins: 2500 },
 ];
 
+/**
+ * Fixed platform rates in NPR per 100 coins:
+ * - money loaders buy stock from the platform at NPR 320 per 100 coins
+ * - money loaders sell coins to members at NPR 340 per 100 coins only
+ */
+export const LOADER_WHOLESALE_RATE = 320;
+export const LOADER_RETAIL_RATE = 340;
+
 const COIN_STEP = 100;
 const MIN_COINS = 100;
 const MAX_COINS = 100000;
@@ -96,7 +104,7 @@ function loaderView(profile: any, user: any, stats?: LoaderStats) {
     businessName: profile.businessName,
     phone: profile.phone,
     area: profile.area,
-    retailRate: profile.retailRate,
+    retailRate: LOADER_RETAIL_RATE,
     paymentQr: profile.paymentQr || '',
     paymentNote: profile.paymentNote || '',
     rating: stats?.rating ?? null,
@@ -178,8 +186,9 @@ coinsRouter.get('/coins/config', (_req, res) => {
     provider: 'money-loader',
     minCoins: MIN_COINS,
     step: COIN_STEP,
-    defaultRetailRate: 120,
-    defaultWholesaleRate: 100,
+    defaultRetailRate: LOADER_RETAIL_RATE,
+    defaultWholesaleRate: LOADER_WHOLESALE_RATE,
+    coinsPerNpr: 100 / LOADER_RETAIL_RATE,
     packages: COIN_PACKAGES,
   });
 });
@@ -270,7 +279,7 @@ coinsRouter.post(
       );
     }
 
-    const amountNpr = nprForCoins(body.coins, loader.loaderProfile.retailRate);
+    const amountNpr = nprForCoins(body.coins, LOADER_RETAIL_RATE);
     const sale = await prisma.coinSale.create({
       data: {
         loaderId: loader.id,
@@ -326,7 +335,7 @@ coinsRouter.get(
           businessName: sale.loader.loaderProfile?.businessName || sale.loader.name,
           phone: sale.loader.loaderProfile?.phone || '',
           area: sale.loader.loaderProfile?.area || '',
-          retailRate: sale.loader.loaderProfile?.retailRate || 0,
+          retailRate: LOADER_RETAIL_RATE,
           paymentQr: sale.loader.loaderProfile?.paymentQr || '',
           paymentNote: sale.loader.loaderProfile?.paymentNote || '',
         },
@@ -649,11 +658,15 @@ coinsRouter.post(
         businessName: body.businessName,
         phone: body.phone,
         area: body.area || '',
+        wholesaleRate: LOADER_WHOLESALE_RATE,
+        retailRate: LOADER_RETAIL_RATE,
       },
       update: {
         businessName: body.businessName,
         phone: body.phone,
         area: body.area || '',
+        wholesaleRate: LOADER_WHOLESALE_RATE,
+        retailRate: LOADER_RETAIL_RATE,
       },
     });
 
@@ -684,7 +697,13 @@ coinsRouter.get(
     res.json({
       status: user.loaderStatus,
       loaderCode: user.loaderCode,
-      profile: user.loaderProfile,
+      profile: user.loaderProfile
+        ? {
+            ...user.loaderProfile,
+            wholesaleRate: LOADER_WHOLESALE_RATE,
+            retailRate: LOADER_RETAIL_RATE,
+          }
+        : null,
       pendingRequests,
       pendingStockRequests,
       stats: stats.get(user.id) || { rating: null, ratingCount: 0, salesCount: 0 },
@@ -730,7 +749,7 @@ coinsRouter.get(
       note: payment.note || '',
       minCoins: MIN_LOADER_STOCK_REQUEST,
       maxCoins: MAX_LOADER_STOCK_REQUEST,
-      wholesaleRate: loader.loaderProfile!.wholesaleRate,
+      wholesaleRate: LOADER_WHOLESALE_RATE,
     });
   }),
 );
@@ -753,7 +772,7 @@ coinsRouter.post(
     const loader = await approvedLoader(req.userId!);
     const body = validate(stockRequestSchema, req.body);
     const profile = loader.loaderProfile!;
-    const amountNpr = nprForCoins(body.coins, profile.wholesaleRate);
+    const amountNpr = nprForCoins(body.coins, LOADER_WHOLESALE_RATE);
 
     const pending = await prisma.loaderOrder.count({
       where: { loaderId: loader.id, status: 'pending' },
@@ -861,7 +880,7 @@ coinsRouter.post(
     if (!buyer) throw new HttpError(404, 'No Sathi account matches that handle or email.');
     if (buyer.id === loader.id) throw new HttpError(400, 'You cannot sell coins to yourself.');
 
-    const amountNpr = nprForCoins(body.coins, loader.loaderProfile!.retailRate);
+    const amountNpr = nprForCoins(body.coins, LOADER_RETAIL_RATE);
     const profileId = loader.loaderProfile!.id;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -881,7 +900,7 @@ coinsRouter.post(
         buyerId: buyer.id,
         coins: body.coins,
         amountNpr,
-        wholesaleRate: loader.loaderProfile!.wholesaleRate,
+        wholesaleRate: LOADER_WHOLESALE_RATE,
         loaderName: loader.loaderProfile!.businessName,
       });
 
@@ -952,7 +971,7 @@ coinsRouter.post(
         buyerId: sale.buyerId,
         coins: sale.coins,
         amountNpr: sale.amountNpr,
-        wholesaleRate: profile.wholesaleRate,
+        wholesaleRate: LOADER_WHOLESALE_RATE,
         loaderName: profile.businessName,
       });
     });

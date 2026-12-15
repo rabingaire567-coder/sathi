@@ -1,11 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, AtSign, Camera, Check, ImagePlus, Link2, MapPin, Save, ShieldCheck, Trash2, UserRound } from 'lucide-react';
+import {
+  ArrowLeft,
+  AtSign,
+  Camera,
+  Image as ImageIcon,
+  ImagePlus,
+  Link2,
+  MapPin,
+  Save,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
 import { Avatar, Button, Field, GlassCard, InfoBanner, PageHeader, PageLoader } from '../components/ui';
 import { useMe, useUpdateProfile, useUpload } from '../lib/queries';
 import { useAuthStore } from '../store/auth';
 import { toast } from '../store/toast';
 import { mediaUrl } from '../lib/utils';
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 export default function EditProfile() {
   const navigate = useNavigate();
@@ -13,8 +27,18 @@ export default function EditProfile() {
   const user = useAuthStore((state) => state.user);
   const upload = useUpload();
   const update = useUpdateProfile();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState({ name: '', handle: '', bio: '', links: '', district: '', avatar: '' });
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const [form, setForm] = useState({
+    name: '',
+    handle: '',
+    bio: '',
+    links: '',
+    district: '',
+    avatar: '',
+    cover: '',
+  });
+  const [uploadingField, setUploadingField] = useState<'avatar' | 'cover' | null>(null);
   const [initialised, setInitialised] = useState(false);
 
   useEffect(() => {
@@ -26,6 +50,7 @@ export default function EditProfile() {
       links: user.links || '',
       district: user.district || '',
       avatar: user.avatar || '',
+      cover: user.cover || '',
     });
     setInitialised(true);
   }, [user, initialised]);
@@ -40,6 +65,7 @@ export default function EditProfile() {
       links: current.links || '',
       district: current.district || '',
       avatar: current.avatar || '',
+      cover: current.cover || '',
     });
     setInitialised(true);
   }, [me.data, initialised]);
@@ -48,18 +74,29 @@ export default function EditProfile() {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
-  const handleFile = async (file?: File | null) => {
+  const uploadImage = async (file: File | null | undefined, field: 'avatar' | 'cover') => {
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      toast.error('Profile photo must be smaller than 8MB.');
+    if (!file.type.startsWith('image/')) {
+      toast.error('Choose a JPG, PNG or WEBP image.');
       return;
     }
+    if (file.size > MAX_IMAGE_BYTES) {
+      toast.error(`${field === 'avatar' ? 'Profile photo' : 'Cover photo'} must be smaller than 8MB.`);
+      return;
+    }
+    setUploadingField(field);
     try {
       const result = await upload.mutateAsync(file);
-      set('avatar', result.url);
-      toast.success('Photo uploaded. Save to apply it.');
+      set(field, result.url);
+      toast.success(
+        field === 'avatar'
+          ? 'Profile photo ready. Save to apply it.'
+          : 'Cover photo ready. Save to apply it.',
+      );
     } catch (error) {
       toast.error((error as Error).message);
+    } finally {
+      setUploadingField(null);
     }
   };
 
@@ -73,6 +110,7 @@ export default function EditProfile() {
         links: form.links.trim(),
         district: form.district.trim(),
         avatar: form.avatar,
+        cover: form.cover,
       });
       toast.success('Profile updated.');
       navigate(`/u/${form.handle.trim().toLowerCase()}`);
@@ -84,6 +122,8 @@ export default function EditProfile() {
   if (!user) return <PageLoader label="Loading your profile" />;
 
   const bioLeft = 600 - form.bio.length;
+  const avatarChanged = form.avatar !== (user.avatar || '');
+  const coverChanged = form.cover !== (user.cover || '');
 
   return (
     <div className="animate-fade-up">
@@ -101,42 +141,109 @@ export default function EditProfile() {
 
       <form onSubmit={submit}>
         <GlassCard strong className="overflow-hidden p-0">
-          <div className="relative h-28 bg-[linear-gradient(135deg,#4b9a70,#1f6b4a_50%,#0b3d2a)] sm:h-32">
-            <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(circle_at_20%_20%,#ffd27d_0,transparent_35%),radial-gradient(circle_at_80%_80%,#ff8f6b_0,transparent_30%)]" />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded-full bg-black/35 px-3 py-1.5 text-[0.68rem] font-bold text-white backdrop-blur hover:bg-black/50"
-            >
-              <Camera size={13} /> Change photo
-            </button>
+          <div className="relative h-32 bg-[linear-gradient(135deg,#4b9a70,#1f6b4a_50%,#0b3d2a)] sm:h-40">
+            {form.cover ? (
+              <img
+                src={mediaUrl(form.cover)}
+                alt="Cover preview"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0 opacity-30 [background-image:radial-gradient(circle_at_20%_20%,#ffd27d_0,transparent_35%),radial-gradient(circle_at_80%_80%,#ff8f6b_0,transparent_30%)]" />
+            )}
+            <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 to-transparent" />
+            <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+              {form.cover && (
+                <button
+                  type="button"
+                  onClick={() => set('cover', '')}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-[#a52c2c]"
+                  aria-label="Remove cover photo"
+                  title="Remove cover photo"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => coverInputRef.current?.click()}
+                disabled={uploadingField === 'cover'}
+                className="flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-[0.68rem] font-bold text-white backdrop-blur hover:bg-black/60 disabled:opacity-60"
+              >
+                {uploadingField === 'cover' ? (
+                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                ) : (
+                  <ImagePlus size={13} />
+                )}
+                {form.cover ? 'Change cover' : 'Upload cover'}
+              </button>
+            </div>
+            {coverChanged && (
+              <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2 py-1 text-[0.58rem] font-bold text-white backdrop-blur">
+                Cover preview · save to apply
+              </span>
+            )}
           </div>
 
           <div className="px-4 pb-4">
             <div className="-mt-10 flex items-end gap-3">
               <button
                 type="button"
-                onClick={() => fileRef.current?.click()}
+                onClick={() => avatarInputRef.current?.click()}
                 className="relative rounded-full"
                 aria-label="Change profile photo"
+                disabled={uploadingField === 'avatar'}
               >
-                <Avatar src={form.avatar} name={form.name} size="xl" className="ring-4 ring-[#e7f7ec]" />
+                <Avatar
+                  src={form.avatar}
+                  name={form.name}
+                  size="xl"
+                  className="ring-4 ring-[#e7f7ec] shadow-lg"
+                />
                 <span className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#e7f7ec] bg-[#2f8b5e] text-white">
-                  {upload.isPending ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Camera size={13} />}
+                  {uploadingField === 'avatar' ? (
+                    <span className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  ) : (
+                    <Camera size={13} />
+                  )}
                 </span>
               </button>
-              <div className="pb-1">
+              <div className="min-w-0 flex-1 pb-1">
                 <p className="text-[0.7rem] font-semibold text-[var(--ink-muted)]">
-                  JPG, PNG or WEBP · max 8MB
+                  Profile photo · JPG, PNG or WEBP · max 8MB
                 </p>
-                {form.avatar && form.avatar !== user.avatar && (
+                <div className="mt-1 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => set('avatar', user.avatar || '')}
-                    className="mt-1 flex items-center gap-1 text-[0.68rem] font-bold text-[#a52c2c] hover:underline"
+                    onClick={() => avatarInputRef.current?.click()}
+                    disabled={uploadingField === 'avatar'}
+                    className="flex items-center gap-1 rounded-full bg-[#0b2318]/7 px-2.5 py-1 text-[0.66rem] font-bold text-[var(--ink-soft)] transition hover:bg-[#0b2318]/12 disabled:opacity-60"
                   >
-                    <Trash2 size={11} /> Undo photo change
+                    <ImageIcon size={11} /> Select photo
                   </button>
+                  {form.avatar && (
+                    <button
+                      type="button"
+                      onClick={() => set('avatar', '')}
+                      className="flex items-center gap-1 rounded-full bg-[#a52c2c]/8 px-2.5 py-1 text-[0.66rem] font-bold text-[#a52c2c] transition hover:bg-[#a52c2c]/15"
+                    >
+                      <Trash2 size={11} /> Remove
+                    </button>
+                  )}
+                  {avatarChanged && user.avatar && (
+                    <button
+                      type="button"
+                      onClick={() => set('avatar', user.avatar || '')}
+                      className="text-[0.66rem] font-bold text-[#0f6b46] hover:underline"
+                    >
+                      Undo photo change
+                    </button>
+                  )}
+                </div>
+                {avatarChanged && (
+                  <p className="mt-1 text-[0.62rem] font-semibold text-[#0f6b46]">
+                    Preview shown above — tap Save changes to apply.
+                  </p>
                 )}
               </div>
             </div>
@@ -220,15 +327,35 @@ export default function EditProfile() {
             </div>
 
             <input
-              ref={fileRef}
+              ref={avatarInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
               className="hidden"
-              onChange={(event) => handleFile(event.target.files?.[0])}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                void uploadImage(file, 'avatar');
+              }}
+            />
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                void uploadImage(file, 'cover');
+              }}
             />
 
             <div className="mt-4 flex items-center gap-2">
-              <Button type="submit" full loading={update.isPending} disabled={!form.name.trim() || !form.handle.trim()}>
+              <Button
+                type="submit"
+                full
+                loading={update.isPending}
+                disabled={!form.name.trim() || !form.handle.trim() || uploadingField !== null}
+              >
                 <Save size={16} /> Save changes
               </Button>
               <Button type="button" variant="soft" className="flex-none" onClick={() => navigate(-1)}>
@@ -251,9 +378,10 @@ export default function EditProfile() {
             <ImagePlus size={16} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[0.82rem] font-bold">Profile photo tips</p>
+            <p className="text-[0.82rem] font-bold">Photo tips</p>
             <p className="text-[0.7rem] text-[var(--ink-muted)]">
-              Use a clear, friendly face photo. Square images look best across Sathi.
+              Use a clear, friendly face photo. Square images look best for your profile photo, and a wide
+              landscape image (16:9) works best for your cover.
             </p>
           </div>
         </div>

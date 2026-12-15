@@ -64,9 +64,10 @@ The repository contains:
 **Money loaders (QR-based, replaces the payment gateway)**
 - The admin uploads Sathi's payment QR in the admin console. An approved loader scans it,
   pays outside the app and requests points — at most **5,000 points per request**, in steps
-  of 100 — at the wholesale rate (default NPR 100 per 100 points).
+  of 100 — at the wholesale rate (NPR 320 per 100 points, i.e. NPR 3.20 per coin).
 - Loader points are private and separate from personal coins. **1 point = 1 coin** credited
-  to a buyer. A loader who wants personal coins buys them from another loader.
+  to a buyer. Coins are sold to members at the fixed retail rate of **NPR 340 per 100 coins**
+  (NPR 3.40 per coin). A loader who wants personal coins buys them from another loader.
 - Each loader uploads their own payment QR and note. Members see the loader's rating and
   sales count only — never how many points the loader holds — pick an amount, scan, pay
   outside the app and send the request with the amount already filled in.
@@ -85,22 +86,20 @@ Requirements: **Node.js 20+** and npm.
 cd sathi
 npm install
 npm run db:push     # create SQLite schema
-npm run db:seed     # load demo users, posts, jobs, products, payments…
+npm run db:seed     # load starter data (set SEED_ONLY_IF_EMPTY=1 to skip populated DBs)
 npm run dev         # API :4000 + Vite :5173
 ```
 
 Open <http://localhost:5173>.
 
-### Demo accounts
+### Starter accounts
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Creator (Rabin Gaire) | `rabin@sathi.app` | `Sathi@123` |
-| Admin | `admin@sathi.app` | `Admin@123` |
-| Member (Sita) | `sita@sathi.app` | `Sathi@123` |
-
-Rabin is verified, has 100k followers, posts, coins, a wallet balance and owns the
-verified **Sathi Creators** agency. The admin account unlocks `/admin`.
+Running the seed script on an **empty** database creates the starter creator, member and
+admin accounts. The seed prints their credentials to the server console the first time it
+runs; use the account with the `admin` role to open `/admin`. On a populated database the
+production start command sets `SEED_ONLY_IF_EMPTY=1`, so the seed is skipped and real
+accounts are never touched. Change the admin password and sign-in credentials before
+inviting real members.
 
 ### Production-style run (single port)
 
@@ -113,9 +112,9 @@ Open <http://localhost:4000>. Unknown routes fall back to the SPA.
 
 ---
 
-## Share the demo app
+## Public online instance
 
-Live, always-on public instance (free Render web service + free Postgres):
+Live, always-on public instance (free Render web service + free Neon Postgres):
 
 | | |
 | --- | --- |
@@ -159,8 +158,8 @@ after 15 minutes without traffic, so the first visit can take ~1 minute to wake.
 
 Google sign-in on the web needs `https://sathi-r34l.onrender.com` in the OAuth client's
 authorized JavaScript origins (see `docs/GOOGLE_SIGNIN.md`); email/password login works
-without any Google setup. The old LAN/tunnel build is still described in
-[docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
+without any Google setup. Public deployment details are in
+[docs/ONLINE.md](docs/ONLINE.md) and [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md).
 
 ---
 
@@ -183,8 +182,8 @@ display a payment QR, and the person paying sends a request with the amount fill
 | 10 | Buyer | Rates the loader 1–5 stars; rating and sales count are public |
 | 11 | Admin | Records cash settlements in either direction |
 
-Default rates: **NPR 100 per 100 points wholesale**, **NPR 120 per 100 coins retail**.
-The loader keeps the difference. Points and personal coins are separate balances, and a
+Default rates: **NPR 320 per 100 points wholesale**, **NPR 340 per 100 coins retail**.
+The loader keeps the difference (NPR 20 per 100 coins). Points and personal coins are separate balances, and a
 loader must buy personal coins from another loader. No loader's point balance is public.
 
 Payment QRs open full-screen when tapped so they are easy to scan or screenshot. Both
@@ -222,7 +221,7 @@ Pre-built artifacts are in `release/`:
 The APK is also served at <https://sathi-r34l.onrender.com/download/sathi.apk> and attached
 to GitHub release `v1.2.0`. It works on mobile data anywhere; the PC does not need to be
 on. The web assets are bundled, so web changes need a new APK for installed native users.
-The older LAN/tunnel instructions remain in [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md).
+See [docs/ONLINE.md](docs/ONLINE.md) for the public online instance notes.
 
 See **[docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md)** for the full build, signing,
 deep-link, LAN and firewall instructions.
@@ -237,7 +236,7 @@ Important: without `VITE_NATIVE_API_URL`, the native build falls back to
 
 | Guide | What it covers |
 | --- | --- |
-| [docs/ONLINE_DEMO.md](docs/ONLINE_DEMO.md) | Public tunnel build that works on any network |
+| [docs/ONLINE.md](docs/ONLINE.md) | Public online instance and network fallback notes |
 | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) | Free, no-card public deployment: Render + Neon + database media |
 | [docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md) | Google OAuth clients, native picker, server config, troubleshooting |
 | [docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md) | Toolchain paths, build commands, signing, deep link, LAN, firewall |
@@ -253,7 +252,7 @@ Important: without `VITE_NATIVE_API_URL`, the native build falls back to
 sathi/
 ├─ server/
 │  ├─ prisma/schema.prisma      # 30+ models
-│  ├─ prisma/seed.ts            # demo data + downloaded media
+│  ├─ prisma/seed.ts            # starter data + downloaded media
 │  ├─ src/routes/               # auth, posts, messages, jobs, wallet, coins, loaders…
 │  └─ src/index.ts              # API, Socket.IO, static /media and web/dist
 ├─ web/
@@ -315,7 +314,7 @@ Web build-time variables:
 
 ## Security notes for production
 
-- Replace `JWT_SECRET`, the demo passwords and the signing keystore password.
+- Rotate `JWT_SECRET`, the starter account passwords and the signing keystore password.
 - Serve everything over HTTPS; disable cleartext traffic for release builds.
 - Approve money loaders manually and review their points and settlements regularly.
 - Move SQLite to PostgreSQL for multi-instance deployments (change the Prisma
@@ -328,6 +327,5 @@ Web build-time variables:
 
 ## Licence
 
-This is a demonstration/reference build. The Sathi name, design and demo content are
-provided for evaluation. Replace stock demo media and branding before a commercial
-launch.
+© Sathi. All rights reserved. The Sathi name, design, code and content are proprietary.
+Do not redistribute or deploy without permission.

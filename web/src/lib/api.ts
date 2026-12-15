@@ -43,8 +43,8 @@ function authHeaders(extra: Record<string, string> = {}): Record<string, string>
   const token = useAuthStore.getState().token;
   const headers: Record<string, string> = { ...extra };
   if (token) headers.Authorization = `Bearer ${token}`;
-  // The demo tunnel (localtunnel) can answer with an interstitial instead of
-  // JSON unless this header is sent. Real API hosts simply ignore it.
+  // Some reverse proxies can answer with an interstitial instead of JSON unless
+  // this header is sent. Real API hosts simply ignore it.
   if (IS_ABSOLUTE_API) headers['bypass-tunnel-reminder'] = 'true';
   return headers;
 }

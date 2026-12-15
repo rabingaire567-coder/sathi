@@ -5,13 +5,14 @@ import {
   Briefcase,
   CheckCircle2,
   Clock,
+  Coins,
   MapPin,
   MessageCircle,
   Pencil,
+  PackageCheck,
   Plus,
   Sparkles,
   Trash2,
-  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -32,9 +33,10 @@ import {
   useDismissInquiry,
   useFreelancerMe,
   useGigInquiries,
+  useGigOrders,
   useUpdateFreelancerProfile,
 } from '../lib/queries';
-import { formatNumber, timeAgo } from '../lib/utils';
+import { cn, formatNumber, formatNpr, timeAgo } from '../lib/utils';
 import { toast } from '../store/toast';
 import { useAuthStore } from '../store/auth';
 
@@ -48,6 +50,7 @@ export default function FreelancerStudio() {
   const deleteGig = useDeleteGig();
   const inquiries = useGigInquiries();
   const dismissInquiry = useDismissInquiry();
+  const gigOrders = useGigOrders();
   const [gigOpen, setGigOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
@@ -109,6 +112,8 @@ export default function FreelancerStudio() {
 
   const gigs = data?.gigs || [];
   const clientInquiries = inquiries.data?.inquiries || [];
+  const salesOrders = gigOrders.data?.sales || [];
+  const activeSales = salesOrders.filter((order) => order.status === 'in_progress' || order.status === 'delivered');
   const showForm = !isFreelancer || editing;
 
   return (
@@ -124,9 +129,19 @@ export default function FreelancerStudio() {
         onBack={() => navigate(-1)}
         action={
           isFreelancer && data ? (
-            <Link to={`/freelancers/${data.user.handle}`} className="btn btn-cream px-3 py-2 text-[0.72rem]">
-              View public profile
-            </Link>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link to="/freelancer/orders?tab=sales" className="btn btn-soft px-3 py-2 text-[0.72rem]">
+                <PackageCheck size={13} /> Orders
+                {activeSales.length > 0 && (
+                  <span className="ml-1 rounded-full bg-[#d94c4c] px-1.5 py-0.5 text-[0.58rem] font-extrabold text-white">
+                    {activeSales.length}
+                  </span>
+                )}
+              </Link>
+              <Link to={`/freelancers/${data.user.handle}`} className="btn btn-cream px-3 py-2 text-[0.72rem]">
+                View public profile
+              </Link>
+            </div>
           ) : undefined
         }
       />
@@ -143,7 +158,12 @@ export default function FreelancerStudio() {
                 <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.72rem] text-[var(--ink-soft)]">
                   <span className="flex items-center gap-1"><MapPin size={12} /> {data.profile?.district || 'Nepal'}</span>
                   <span className="flex items-center gap-1"><Clock size={12} /> {data.profile?.experienceYears || 1}+ years</span>
-                  <span className="flex items-center gap-1"><Wallet size={12} /> NPR {formatNumber(data.profile?.hourlyRate || 0)}/hr</span>
+                  <span className="flex items-center gap-1">
+                    <Coins size={12} /> {formatNumber(data.profile?.hourlyRate || 0)} coins/hr
+                    <span className="text-[var(--ink-muted)]">
+                      (≈ {formatNpr((data.profile?.hourlyRate || 0) * 3.4)})
+                    </span>
+                  </span>
                 </p>
               </div>
               <Button variant="soft" size="sm" onClick={() => setEditing(true)}>
@@ -191,7 +211,9 @@ export default function FreelancerStudio() {
                       <span className="status-pill status-pending">{gig.status}</span>
                       <span className="text-[0.62rem] font-semibold text-[var(--ink-muted)]">{gig.deliveryDays} day delivery</span>
                       <span className="text-[0.62rem] font-semibold text-[var(--ink-muted)]">·</span>
-                      <span className="text-[0.62rem] font-bold text-[#0f6b46]">NPR {formatNumber(gig.price)}</span>
+                      <span className="text-[0.62rem] font-bold text-[#0f6b46]">
+                        {formatNumber(gig.priceCoins || Math.max(1, Math.round(gig.price / 3.4)))} coins
+                      </span>
                     </div>
                   </div>
                   <button
@@ -207,6 +229,50 @@ export default function FreelancerStudio() {
               </GlassCard>
             ))}
           </div>
+
+          {activeSales.length > 0 && (
+            <>
+              <div className="mt-3 flex items-center justify-between">
+                <h2 className="section-title text-[1.05rem] text-white">Active orders</h2>
+                <Link
+                  to="/freelancer/orders?tab=sales"
+                  className="text-[0.68rem] font-bold text-white/80 hover:text-white hover:underline"
+                >
+                  View all orders →
+                </Link>
+              </div>
+              <div className="mt-2 space-y-2">
+                {activeSales.map((order) => (
+                  <Link key={order.id} to="/freelancer/orders?tab=sales" className="block">
+                    <GlassCard className="p-3.5 transition hover:bg-white/45">
+                      <div className="flex items-start gap-2.5">
+                        <Avatar
+                          src={order.buyer?.avatar}
+                          name={order.buyer?.name || 'Client'}
+                          size="sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[0.84rem] font-bold">{order.gig?.title || 'Gig order'}</p>
+                          <p className="text-[0.64rem] text-[var(--ink-muted)]">
+                            {order.buyer?.name || 'Client'} · {order.coins.toLocaleString()} coins ·{' '}
+                            {timeAgo(order.createdAt)}
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            'status-pill flex-none',
+                            order.status === 'delivered' ? 'status-pending' : 'status-active',
+                          )}
+                        >
+                          {order.status === 'delivered' ? 'Awaiting client review' : 'Deliver now'}
+                        </span>
+                      </div>
+                    </GlassCard>
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
 
           {clientInquiries.length > 0 && (
             <>
@@ -243,7 +309,7 @@ export default function FreelancerStudio() {
                             </Link>
                           )}
                           <span className="text-[0.62rem] font-semibold text-[#0f6b46]">
-                            NPR {formatNumber(inquiry.gig.price)}
+                            {formatNumber(inquiry.gig.priceCoins || Math.max(1, Math.round(inquiry.gig.price / 3.4)))} coins
                           </span>
                         </div>
                       </div>
@@ -263,8 +329,12 @@ export default function FreelancerStudio() {
 
           <InfoBanner tone="info" className="mt-3">
             <span className="flex items-center gap-1.5 font-semibold">
-              <CheckCircle2 size={14} /> Buyers message you and you agree on the price directly.
+              <CheckCircle2 size={14} /> Clients order your gigs with coins — protected by escrow.
             </span>
+            <p className="mt-1 text-[0.68rem] opacity-90">
+              When a client orders, their coins are held safely by Sathi. Deliver the work, the client accepts, and
+              the full amount (0% fee) lands in your wallet. Manage every order from the Orders page.
+            </p>
           </InfoBanner>
         </>
       )}
@@ -299,8 +369,15 @@ export default function FreelancerStudio() {
               <Field label="Years of experience">
                 <input type="number" min={0} max={50} value={form.experienceYears} onChange={(event) => set('experienceYears', event.target.value)} className="field" required />
               </Field>
-              <Field label="Hourly rate (NPR)">
-                <input type="number" min={100} max={100000} value={form.hourlyRate} onChange={(event) => set('hourlyRate', event.target.value)} className="field" required />
+              <Field
+                label="Hourly rate (coins)"
+                hint={
+                  Number(form.hourlyRate) > 0
+                    ? `≈ ${formatNpr(Number(form.hourlyRate) * 3.4)} per hour (1 coin ≈ NPR 3.40)`
+                    : 'Shown on your profile as coins per hour.'
+                }
+              >
+                <input type="number" min={1} max={100000} value={form.hourlyRate} onChange={(event) => set('hourlyRate', event.target.value)} className="field" required />
               </Field>
               <Field label="Skills" hint="Separate with commas, e.g. Premiere Pro, Motion, Colour">
                 <input value={form.skills} onChange={(event) => set('skills', event.target.value)} className="field" placeholder="Premiere Pro, Motion, Colour" />
@@ -338,7 +415,7 @@ export default function FreelancerStudio() {
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
             {[
               { title: 'Get discovered', text: 'Show up in Hire a freelancer and search results.' },
-              { title: 'Get paid fast', text: 'Agree on price in chat and get paid directly.' },
+              { title: 'Get paid in coins', text: 'Clients order with coins held in escrow until you deliver.' },
               { title: 'Build reputation', text: 'Deliver great work, earn repeat clients.' },
             ].map((item) => (
               <GlassCard key={item.title} className="p-3">
@@ -385,12 +462,13 @@ function CreateGigModal({
   const [form, setForm] = useState({
     title: '',
     description: '',
-    price: '2500',
+    priceCoins: '800',
     deliveryDays: '3',
     skills: '',
     status: 'published',
   });
   const set = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const coins = Number(form.priceCoins) || 0;
 
   return (
     <Modal
@@ -402,12 +480,12 @@ function CreateGigModal({
         <Button
           full
           loading={loading}
-          disabled={form.title.trim().length < 3 || form.description.trim().length < 10}
+          disabled={form.title.trim().length < 3 || form.description.trim().length < 10 || coins < 1}
           onClick={() =>
             onCreate({
               title: form.title.trim(),
               description: form.description.trim(),
-              price: Number(form.price),
+              priceCoins: coins,
               deliveryDays: Number(form.deliveryDays),
               skills: form.skills.split(',').map((item) => item.trim()).filter(Boolean),
               status: form.status,
@@ -426,8 +504,11 @@ function CreateGigModal({
           <textarea value={form.description} onChange={(event) => set('description', event.target.value)} className="field min-h-[110px] resize-none" placeholder="Deliverables, revisions, file formats, timeline…" maxLength={2000} />
         </Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Price (NPR)">
-            <input type="number" min={100} value={form.price} onChange={(event) => set('price', event.target.value)} className="field" />
+          <Field
+            label="Price (coins)"
+            hint={coins > 0 ? `Client pays ${coins.toLocaleString()} coins ≈ ${formatNpr(coins * 3.4)}` : '1 coin ≈ NPR 3.40'}
+          >
+            <input type="number" min={1} value={form.priceCoins} onChange={(event) => set('priceCoins', event.target.value)} className="field" />
           </Field>
           <Field label="Delivery (days)">
             <input type="number" min={1} max={90} value={form.deliveryDays} onChange={(event) => set('deliveryDays', event.target.value)} className="field" />
@@ -457,7 +538,8 @@ function CreateGigModal({
           </div>
         </div>
         <p className="text-[0.66rem] text-[var(--ink-muted)]">
-          Buyers contact you through chat. Agree on scope, price and payment directly.
+          Clients order your gig with coins. The coins are held in escrow by Sathi and released to you when the
+          client accepts your delivery. Sathi takes 0% fee.
         </p>
       </div>
     </Modal>

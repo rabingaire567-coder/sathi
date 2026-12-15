@@ -31,9 +31,17 @@ export async function attachUser(req: AuthRequest, _res: Response, next: NextFun
     const payload = jwt.verify(token, env.jwtSecret) as { sub: string };
     const user = await prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, role: true, restricted: true, restrictedReason: true },
+      select: {
+        id: true,
+        role: true,
+        restricted: true,
+        restrictedReason: true,
+        deactivatedAt: true,
+        deletionScheduledAt: true,
+      },
     });
-    if (user) {
+    // Deactivated or deletion-scheduled accounts lose API access immediately.
+    if (user && !user.deactivatedAt && !user.deletionScheduledAt) {
       req.userId = user.id;
       req.userRole = user.role;
       req.userRestricted = user.restricted;

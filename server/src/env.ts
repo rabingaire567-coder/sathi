@@ -52,4 +52,14 @@ export const env = {
    * on hosts with an ephemeral filesystem (free Render, Railway, Fly).
    */
   mediaStorage: (process.env.MEDIA_STORAGE || 'local').toLowerCase(),
+  /**
+   * LiveKit Cloud powers camera broadcasts. All three values are optional so
+   * local installs can run without live video; the API reports the feature as
+   * unavailable instead of crashing.
+   */
+  livekit: {
+    url: process.env.LIVEKIT_URL || '',
+    apiKey: process.env.LIVEKIT_API_KEY || '',
+    apiSecret: process.env.LIVEKIT_API_SECRET || '',
+  },
 };

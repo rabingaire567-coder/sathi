@@ -125,7 +125,7 @@ export default function Freelancers() {
                   </p>
                 </div>
                 <span className="flex flex-none items-center gap-0.5 rounded-full bg-[#0b2318]/7 px-2 py-1 text-[0.62rem] font-bold text-[var(--ink-soft)]">
-                  <Wallet size={10} /> NPR {formatNumber(profile?.hourlyRate || 0)}/hr
+                  <Wallet size={10} /> {formatNumber(profile?.hourlyRate || 0)} coins/hr
                 </span>
               </div>
 
@@ -171,10 +171,11 @@ export default function Freelancers() {
 
       <InfoBanner tone="info" className="mt-4">
         <span className="flex items-center gap-1.5 font-semibold">
-          <BadgeCheck size={14} /> Agree on scope and price directly with the freelancer.
+          <BadgeCheck size={14} /> Hire with coins — protected by escrow.
         </span>
         <p className="mt-1 text-[0.68rem] opacity-85">
-          Message first, then pay the freelancer directly. Sathi does not hold or process freelance payments.
+          Order a gig with coins. Your coins are held safely until the freelancer delivers and you accept the
+          work. Freelancers keep 100% of what they earn.
         </p>
       </InfoBanner>
 

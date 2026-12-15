@@ -24,8 +24,7 @@ screen once (**APIs & Services → OAuth consent screen**):
 - Authorized JavaScript origins:
   - `http://localhost:4000`
   - `http://localhost:5173` (only if you run `npm run dev`)
-  - `https://sathidemo.loca.lt`
-  - `https://sathi-r34l.onrender.com` (free public instance)
+  - `https://sathi-r34l.onrender.com` (public instance)
   - plus your production domain, e.g. `https://sathi.com.np`
 - Authorized redirect URIs: leave empty (ID-token flow)
 

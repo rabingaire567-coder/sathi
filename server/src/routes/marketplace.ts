@@ -9,12 +9,24 @@ import { logAdminAction } from '../audit';
 export const marketplaceRouter = Router();
 
 /**
- * Marketplace prices are stored in coins. `price` keeps an NPR reference so
- * old listings and receipts stay readable, but every charge is in coins.
- * 1 coin ≈ NPR 1.20, matching the money-loader retail rate.
+ * Marketplace prices are stored in coins. `price` keeps an NPR reference at
+ * the money-loader retail rate (NPR 340 per 100 coins = NPR 3.40 per coin).
  */
-const COIN_NPR_RATE = 1.2;
+const COIN_NPR_RATE = 3.4;
 const MAX_STOCK = 999;
+const PRODUCT_CATEGORIES = [
+  'Electronics',
+  'Fashion',
+  'Books',
+  'Study Notes & PDFs',
+  'Digital Products',
+  'Templates & Designs',
+  'Accessories',
+  'Home & Living',
+  'Sports',
+  'Other',
+] as const;
+const CATEGORY_SCHEMA = z.enum(PRODUCT_CATEGORIES);
 
 function coinsForPrice(price: number) {
   return Math.max(1, Math.round(price / COIN_NPR_RATE));
@@ -41,15 +53,34 @@ function sellerSummary(user: any) {
   };
 }
 
-function serializeProduct(product: any, viewerId?: string) {
+function serializeProduct(product: any, viewerId?: string, extra?: { purchased?: boolean }) {
   const priceCoins = unitCoinsOf(product);
+  const mine = product.sellerId === viewerId;
+  const digital = Boolean(product.digital);
+  const canDownload = Boolean(digital && (mine || extra?.purchased));
+  const { fileUrl, ...rest } = product;
   return {
-    ...product,
+    ...rest,
+    digital,
+    fileUrl: canDownload ? fileUrl || null : null,
+    canDownload,
     priceCoins,
     priceNpr: product.price,
     seller: product.seller ? sellerSummary(product.seller) : undefined,
-    mine: product.sellerId === viewerId,
+    mine,
   };
+}
+
+async function hasPaidOrder(productId: string, buyerId: string) {
+  const order = await prisma.order.findFirst({
+    where: {
+      productId,
+      buyerId,
+      status: { in: ['shipped', 'delivered', 'disputed'] },
+    },
+    select: { id: true },
+  });
+  return Boolean(order);
 }
 
 function serializeOrder(order: any, viewerId: string) {
@@ -77,8 +108,14 @@ function serializeOrder(order: any, viewerId: string) {
     address: order.address,
     note: order.note,
     role: isBuyer ? 'buyer' : isSeller ? 'seller' : 'viewer',
+    digital: Boolean(order.product?.digital),
+    // Digital files unlock for the buyer as soon as escrow is funded.
+    canDownload: Boolean(
+      isBuyer && order.product?.digital && ['shipped', 'delivered', 'disputed'].includes(status),
+    ),
+    fileName: order.product?.digital ? order.product?.fileName || 'Digital file' : null,
     canConfirm: isSeller && status === 'pending',
-    canShip: isSeller && status === 'confirmed',
+    canShip: isSeller && status === 'confirmed' && !order.product?.digital,
     canReceive: isBuyer && status === 'shipped',
     canCancel: (isBuyer || isSeller) && ['pending', 'confirmed'].includes(status),
     canDispute: (isBuyer || isSeller) && status === 'shipped',
@@ -167,12 +204,21 @@ marketplaceRouter.get(
       prisma.product.count({ where }),
     ]);
 
+    const mineFlag = mine;
+    const productsWithPurchase = await Promise.all(
+      products.map(async (product) => ({
+        product,
+        purchased: !mineFlag && product.digital ? await hasPaidOrder(product.id, req.userId!) : false,
+      })),
+    );
     res.json({
-      products: products.map((product) => serializeProduct(product, req.userId)),
+      products: productsWithPurchase.map(({ product, purchased }) =>
+        serializeProduct(product, req.userId, { purchased }),
+      ),
       total,
       page,
       hasMore: page * limit < total,
-      categories: ['Electronics', 'Fashion', 'Books', 'Accessories', 'Home & Living', 'Sports', 'Other'],
+      categories: [...PRODUCT_CATEGORIES],
     });
   }),
 );
@@ -196,8 +242,10 @@ marketplaceRouter.get(
       include: { seller: true },
     });
 
+    const purchased = await hasPaidOrder(product.id, req.userId!);
     res.json({
-      product: serializeProduct(updated, req.userId),
+      product: serializeProduct(updated, req.userId, { purchased }),
+      purchased,
       ordersCount: await prisma.order.count({ where: { productId: product.id } }),
       similar: (
         await prisma.product.findMany({
@@ -216,21 +264,37 @@ marketplaceRouter.get(
   }),
 );
 
+const MEDIA_URL_RE = /^\/media\/[A-Za-z0-9._-]{1,160}$/;
+const digitalFileSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((value) => MEDIA_URL_RE.test(value), 'Upload the digital file again.');
+
 const productSchema = z
   .object({
     title: z.string().trim().min(3).max(120),
     description: z.string().trim().min(5).max(2000),
     priceCoins: z.coerce.number().int().min(1).max(10_000_000).optional(),
     price: z.coerce.number().min(1).max(10_000_000).optional(),
-    category: z.enum(['Electronics', 'Fashion', 'Books', 'Accessories', 'Home & Living', 'Sports', 'Other']),
+    category: CATEGORY_SCHEMA,
     condition: z.enum(['New', 'Like new', 'Used']).default('Used'),
     image: z.string().trim().max(500).optional(),
     location: z.string().trim().max(80).optional(),
-    stock: z.coerce.number().int().min(0).max(MAX_STOCK).default(1),
+    stock: z.coerce.number().int().min(0).max(MAX_STOCK).optional(),
+    digital: z.boolean().optional(),
+    fileUrl: digitalFileSchema.optional(),
+    fileName: z.string().trim().max(160).optional(),
+    fileSize: z.coerce.number().int().min(0).max(200 * 1024 * 1024).optional(),
+    fileMime: z.string().trim().max(100).optional(),
   })
   .refine((value) => Boolean(value.priceCoins || value.price), {
     message: 'Set a price in coins.',
     path: ['priceCoins'],
+  })
+  .refine((value) => !value.digital || Boolean(value.fileUrl), {
+    message: 'Upload the PDF or digital file buyers will receive.',
+    path: ['fileUrl'],
   });
 
 marketplaceRouter.post(
@@ -239,7 +303,8 @@ marketplaceRouter.post(
   asyncHandler(async (req: AuthRequest, res) => {
     const body = validate(productSchema, req.body);
     const priceCoins = body.priceCoins ?? coinsForPrice(body.price!);
-    const stock = body.stock ?? 1;
+    const digital = Boolean(body.digital);
+    const stock = digital ? Math.max(1, body.stock ?? MAX_STOCK) : body.stock ?? 1;
     const product = await prisma.product.create({
       data: {
         sellerId: req.userId!,
@@ -249,9 +314,14 @@ marketplaceRouter.post(
         priceCoins,
         stock,
         category: body.category,
-        condition: body.condition,
+        condition: digital ? 'New' : body.condition,
         image: body.image,
-        location: body.location,
+        location: digital ? 'Instant download' : body.location,
+        digital,
+        fileUrl: digital ? body.fileUrl : null,
+        fileName: digital ? body.fileName || 'Digital file' : null,
+        fileSize: digital ? body.fileSize ?? null : null,
+        fileMime: digital ? body.fileMime || null : null,
         status: stock > 0 ? 'active' : 'sold',
         soldAt: stock > 0 ? null : new Date(),
       },
@@ -266,12 +336,17 @@ const productUpdateSchema = z.object({
   description: z.string().trim().min(5).max(2000).optional(),
   priceCoins: z.coerce.number().int().min(1).max(10_000_000).optional(),
   price: z.coerce.number().min(1).max(10_000_000).optional(),
-  category: z.enum(['Electronics', 'Fashion', 'Books', 'Accessories', 'Home & Living', 'Sports', 'Other']).optional(),
+  category: CATEGORY_SCHEMA.optional(),
   condition: z.enum(['New', 'Like new', 'Used']).optional(),
   image: z.string().trim().max(500).nullable().optional(),
   location: z.string().trim().max(80).nullable().optional(),
   stock: z.coerce.number().int().min(0).max(MAX_STOCK).optional(),
   status: z.enum(['active', 'sold', 'archived']).optional(),
+  digital: z.boolean().optional(),
+  fileUrl: digitalFileSchema.optional(),
+  fileName: z.string().trim().max(160).nullable().optional(),
+  fileSize: z.coerce.number().int().min(0).max(200 * 1024 * 1024).nullable().optional(),
+  fileMime: z.string().trim().max(100).nullable().optional(),
 });
 
 marketplaceRouter.patch(
@@ -297,16 +372,25 @@ marketplaceRouter.patch(
       priceCoins = coinsForPrice(body.price);
     }
 
+    const nextDigital = body.digital ?? product.digital;
+    if (nextDigital && !(body.fileUrl ?? product.fileUrl)) {
+      throw new HttpError(400, 'Upload the PDF or digital file buyers will receive.');
+    }
     const updated = await prisma.product.update({
       where: { id: product.id },
       data: {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
-        ...(body.condition !== undefined ? { condition: body.condition } : {}),
+        ...(!nextDigital && body.condition !== undefined ? { condition: body.condition } : {}),
         ...(body.image !== undefined ? { image: body.image } : {}),
         ...(body.location !== undefined ? { location: body.location } : {}),
         ...(body.stock !== undefined ? { stock: body.stock } : {}),
+        ...(body.digital !== undefined ? { digital: body.digital } : {}),
+        ...(body.fileUrl !== undefined ? { fileUrl: body.fileUrl } : {}),
+        ...(body.fileName !== undefined ? { fileName: body.fileName } : {}),
+        ...(body.fileSize !== undefined ? { fileSize: body.fileSize } : {}),
+        ...(body.fileMime !== undefined ? { fileMime: body.fileMime } : {}),
         priceCoins,
         price,
         ...(body.status !== undefined
@@ -485,7 +569,9 @@ marketplaceRouter.post(
             quantity,
             unitCoins,
             productTitle: product.title,
-            status: 'pending',
+            // Digital products are delivered instantly once coins are in escrow.
+            status: product.digital ? 'shipped' : 'pending',
+            shippedAt: product.digital ? new Date() : null,
             address: body.address || '',
             note: body.note || '',
             idempotencyKey,
@@ -527,14 +613,18 @@ marketplaceRouter.post(
         userId: product.sellerId,
         actorId: req.userId,
         type: 'order',
-        text: `paid ${amountCoins} coins for “${product.title}”. The coins are held safely until you deliver.`,
-        link: `/marketplace/orders`,
+        text: product.digital
+          ? `paid ${amountCoins} coins for “${product.title}”. Confirm delivery to release the coins to your wallet.`
+          : `paid ${amountCoins} coins for “${product.title}”. The coins are held safely until you deliver.`,
+        link: '/marketplace/orders',
       });
 
       res.status(201).json({
         order: serializeOrder(full!, req.userId!),
         balance: buyer?.coins ?? 0,
-        message: `${amountCoins} coins are held in escrow until you receive the item.`,
+        message: product.digital
+          ? 'Payment is held in escrow. Your download is ready now — confirm receipt to release the coins.'
+          : `${amountCoins} coins are held in escrow until you receive the item.`,
       });
     } catch (error) {
       if (idempotencyKey && (error as { code?: string }).code === 'P2002') {
@@ -579,6 +669,30 @@ async function reloadOrder(id: string) {
   if (!full) throw new HttpError(404, 'Order not found.');
   return full;
 }
+
+marketplaceRouter.get(
+  '/orders/:id/download',
+  requireAuth,
+  asyncHandler(async (req: AuthRequest, res) => {
+    const order = await loadOrder(req.params.id);
+    if (order.order.buyerId !== req.userId) {
+      throw new HttpError(403, 'Only the buyer can download this file.');
+    }
+    const product = order.order.product;
+    if (!product.digital || !product.fileUrl) {
+      throw new HttpError(400, 'This order has no digital file.');
+    }
+    if (!['shipped', 'delivered', 'disputed'].includes(order.order.status)) {
+      throw new HttpError(403, 'Complete payment before downloading.');
+    }
+    res.json({
+      url: product.fileUrl,
+      fileName: product.fileName || 'Digital file',
+      fileSize: product.fileSize ?? null,
+      fileMime: product.fileMime || null,
+    });
+  }),
+);
 
 marketplaceRouter.post(
   '/orders/:id/confirm',

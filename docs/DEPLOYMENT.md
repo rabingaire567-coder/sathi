@@ -63,15 +63,16 @@ the migration table once instead of re-running the initial SQL.
 
 ## Seed data
 
-The demo dataset is optional in production:
+The starter dataset is optional in production:
 
 ```bash
 cd /opt/sathi/deploy
 docker compose exec api npm run db:seed -w server
 ```
 
-This **resets all data**. Run it once on a fresh demo database, never after real
-users sign up.
+This **resets all data**. Run it once on a fresh database, never after real users sign
+up. On hosts that restart the seed on every boot, set `SEED_ONLY_IF_EMPTY=1` so a
+populated database is skipped.
 
 ## Money loaders
 

@@ -34,6 +34,9 @@ import { agencyRouter } from './routes/agency';
 import { analyticsRouter, monetizationRouter } from './routes/monetization';
 import { coinsRouter } from './routes/coins';
 import { adminRouter } from './routes/admin';
+import { liveRouter } from './routes/live';
+import { verificationRouter } from './routes/verification';
+import { expireVerifications, purgeExpiredDeletions } from './routes/auth';
 
 const app = express();
 const server = http.createServer(app);
@@ -60,9 +63,26 @@ app.use(
 
 app.use(
   helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", 'https://accounts.google.com'],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        fontSrc: ["'self'", 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: ["'self'", 'blob:', 'https:'],
+        connectSrc: ["'self'", 'https:', 'wss:', 'blob:'],
+        frameSrc: ['https://accounts.google.com'],
+        workerSrc: ["'self'", 'blob:'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"],
+      },
+    },
     crossOriginResourcePolicy: false,
     crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   }),
 );
 app.use(morgan(env.nodeEnv === 'production' ? 'combined' : 'dev'));
@@ -194,9 +214,9 @@ app.get('/api', (_req, res) => {
 const releaseDir = path.resolve(__dirname, '../../release');
 
 /**
- * Public download for the signed Android build. Used by the demo tunnel so a
- * new tester can install the same APK the owner is testing. In production the
- * APK is distributed from the store or a CDN instead.
+ * Public download for the signed Android build so a tester can install the same
+ * APK from a phone. In production the APK is distributed from the store or a
+ * CDN instead.
  */
 app.get('/download/sathi.apk', (_req, res) => {
   try {
@@ -264,6 +284,8 @@ app.use('/api', agencyRouter);
 app.use('/api', monetizationRouter);
 app.use('/api', analyticsRouter);
 app.use('/api', coinsRouter);
+app.use('/api', liveRouter);
+app.use('/api', verificationRouter);
 app.use('/api/admin', adminRouter);
 
 // Serve the built web app in production (single-URL deployment).
@@ -371,6 +393,25 @@ server.listen(env.port, '0.0.0.0', () => {
   console.log(`  Web app       ${env.appUrl}`);
   console.log(`  Uploads       ${usesDbMedia ? 'database (MediaObject)' : uploadsDir}\n`);
 });
+
+// Account lifecycle + paid blue-check upkeep. Runs in-process so free hosting
+// needs no extra worker or cron service.
+async function runMaintenance() {
+  try {
+    await expireVerifications();
+  } catch (error) {
+    console.error('[maintenance] verification expiry failed', error);
+  }
+  try {
+    const removed = await purgeExpiredDeletions();
+    if (removed > 0) console.log(`[maintenance] removed ${removed} expired account(s)`);
+  } catch (error) {
+    console.error('[maintenance] account cleanup failed', error);
+  }
+}
+const maintenanceTimer = setInterval(runMaintenance, 30 * 60 * 1000);
+maintenanceTimer.unref();
+void runMaintenance();
 
 async function shutdown() {
   await prisma.$disconnect();

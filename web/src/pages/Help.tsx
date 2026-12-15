@@ -27,23 +27,27 @@ type HelpTab = 'help' | 'privacy' | 'terms' | 'about';
 const faqs = [
   {
     q: 'How do I get verified on Sathi?',
-    a: 'Open Settings → Verification and send a request. The Sathi team reviews your profile and activates the blue check if approved. Verification is free and can be removed if you break the community guidelines.',
+    a: 'Open Settings → Verification. Verification is a paid add-on: 100 coins per month or 1,100 coins per year. Pay through the eSewa QR shown on the page, then upload a clear photo of your citizenship card. The Sathi team reviews every request. Once approved, the blue tick appears on your profile. If your request is rejected, your coins are refunded automatically to your wallet. The Sathi team can also grant a blue tick at no cost.',
   },
   {
     q: 'How do I buy coins?',
-    a: 'Open Earnings or Gifts and tap Buy coins. Choose an approved money loader, tap the QR to zoom, pay the exact amount outside the app, then send the request and upload your payment screenshot. The loader checks the screenshot and taps Send to credit your coins instantly. Only one request can be pending at a time, so finish or cancel it before starting another. Sathi never takes card or wallet details.',
+    a: 'Open Earnings or Gifts and tap Buy coins. You buy coins from an approved money loader at NPR 320 per 100 coins. Choose a loader, tap the QR to zoom, pay the exact amount, then send the request and upload your payment screenshot. The loader checks the screenshot and credits your coins. Only one request can be pending at a time, so finish or cancel it before starting another. Sathi never takes card or wallet details.',
   },
   {
-    q: 'When do withdrawals arrive?',
-    a: 'Withdrawals are reviewed by a human to prevent fraud. Most requests are approved within 24 hours and sent to the bank account or wallet number you enter. If a request is rejected, the amount is refunded instantly.',
+    q: 'How do I sell coins or withdraw?',
+    a: 'Approved money loaders buy coins back at NPR 340 per 100 coins. Withdrawals are reviewed by a human to prevent fraud. Most requests are approved within 24 hours and sent to the bank account or wallet number you enter. If a request is rejected, the amount is refunded instantly.',
   },
   {
     q: 'How do gifts and coins work?',
-    a: 'Coins are bought with cash from an approved money loader and used to send gifts. 70% of the gift value goes to the creator and 30% supports the platform. Coins never expire.',
+    a: 'Coins are bought with cash from an approved money loader and used to send gifts, order gigs, buy marketplace items and pay for verification. 70% of the gift value goes to the creator and 30% supports the platform. Coins never expire.',
   },
   {
     q: 'How do I become a freelancer?',
-    a: 'Open Settings → Freelancer studio, add your skills, rate and description, then publish a gig. Buyers message you, you agree on scope and price, and you get paid directly.',
+    a: 'Open Settings → Freelancer studio, add your skills, hourly rate in coins and description, then publish a gig with a price in coins. Clients order your gig with coins held in escrow by Sathi. Deliver the work, the client accepts, and 100% of the coins are released to your wallet. Sathi takes a 0% fee.',
+  },
+  {
+    q: 'How does the marketplace work?',
+    a: 'List physical items or digital products such as PDFs, study notes and templates with a price in coins. Buyers pay in coins and the coins are held in escrow until the buyer confirms delivery or receipt. Digital files unlock for download as soon as payment is held. If something goes wrong, open a dispute from the order and the Sathi team will review it.',
   },
   {
     q: 'How do agencies work?',
@@ -54,8 +58,8 @@ const faqs = [
     a: 'Block and report the account from their profile menu. You can also restrict who can message or comment in Settings → Privacy & safety. Our trust and safety team reviews every report.',
   },
   {
-    q: 'Can I delete my account?',
-    a: 'Yes. Contact support from this page and we will verify your identity before deleting your account and personal data. Some records may be retained where required by law.',
+    q: 'Can I deactivate or delete my account?',
+    a: 'Yes. Open Settings → Account status. You can deactivate your account (it is reactivated automatically when you log in again), or delete it. Deletion is scheduled with a 30-day grace period — log in during those 30 days to cancel. After 30 days your account and personal data are permanently removed. Some records may be kept where required by law.',
   },
 ];
 
@@ -179,42 +183,48 @@ export default function Help() {
         <div className="mt-3 space-y-3">
           <GlassCard strong className="p-4">
             <h2 className="section-title text-[1.1rem]">Privacy policy</h2>
-            <p className="mt-1 text-[0.66rem] text-[var(--ink-muted)]">Last updated 29 November 2026</p>
+            <p className="mt-1 text-[0.66rem] text-[var(--ink-muted)]">Last updated 15 December 2026</p>
             <div className="mt-3 space-y-3 text-[0.78rem] leading-relaxed text-[var(--ink-soft)]">
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">1. What we collect</h3>
                 <p className="mt-1">
-                  Account details (name, handle, email, hashed password), profile content you choose to share,
-                  posts, messages, payments and withdrawal records, and basic device and usage data needed to run the service.
+                  Account details (name, handle, email, phone, hashed password), profile content you choose to share,
+                  posts, messages, payments and withdrawal records, verification documents you submit (such as a
+                  citizenship-card photo and eSewa payment reference), and basic device and usage data needed to run
+                  the service.
                 </p>
               </section>
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">2. How we use it</h3>
                 <p className="mt-1">
-                  To provide the feed, messaging, creator tools and payments; to process coin purchases and withdrawals; to prevent
-                  fraud and abuse; to pay creators; and to improve Sathi. We do not sell your personal data.
+                  To provide the feed, messaging, live streaming, creator tools and payments; to process coin purchases,
+                  marketplace and gig escrow, withdrawals and paid verification; to review verification requests and
+                  disputes; to prevent fraud and abuse; to pay creators; and to improve Sathi. We do not sell your
+                  personal data.
                 </p>
               </section>
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">3. Payments</h3>
                 <p className="mt-1">
-                  Sathi does not process card or wallet payments. Coins are bought with cash from approved money loaders.
-                  Sathi stores only the transaction amount, status, loader reference and the payout name and account you
-                  provide. We never store your bank password, wallet PIN or OTP.
+                  Coins are bought with cash from approved money loaders or paid via eSewa QR for verification.
+                  Sathi stores only the transaction amount, status, loader reference, eSewa reference and the payout
+                  name and account you provide. We never store your bank password, wallet PIN or OTP.
                 </p>
               </section>
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">4. Sharing</h3>
                 <p className="mt-1">
-                  Public content is visible to others according to your privacy settings. We share data with service
-                  providers only as needed to run Sathi, or where required by law.
+                  Public content is visible to others according to your privacy settings. Verification documents are
+                  visible only to authorised Sathi reviewers. We share data with service providers only as needed to
+                  run Sathi, or where required by law.
                 </p>
               </section>
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">5. Your choices</h3>
                 <p className="mt-1">
-                  You can edit or delete your content, change privacy and notification settings, remove your payout
-                  details, and request account deletion by contacting support.
+                  You can edit or delete your content, change privacy and notification settings, and remove your payout
+                  details. You can deactivate your account at any time, or delete it from Settings → Account status.
+                  Deletion takes effect after a 30-day grace period; logging in during that period cancels it.
                 </p>
               </section>
               <section>
@@ -225,14 +235,6 @@ export default function Help() {
               </section>
             </div>
           </GlassCard>
-          <InfoBanner tone="info">
-            <span className="flex items-center gap-1.5 font-semibold">
-              <ShieldCheck size={14} /> This is a demo policy for the Sathi build.
-            </span>
-            <p className="mt-1 text-[0.68rem] opacity-85">
-              Replace it with a lawyer-reviewed policy before publishing to the Play Store.
-            </p>
-          </InfoBanner>
         </div>
       )}
 
@@ -240,7 +242,7 @@ export default function Help() {
         <div className="mt-3">
           <GlassCard strong className="p-4">
             <h2 className="section-title text-[1.1rem]">Terms of service</h2>
-            <p className="mt-1 text-[0.66rem] text-[var(--ink-muted)]">Last updated 29 November 2026</p>
+            <p className="mt-1 text-[0.66rem] text-[var(--ink-muted)]">Last updated 15 December 2026</p>
             <div className="mt-3 space-y-3 text-[0.78rem] leading-relaxed text-[var(--ink-soft)]">
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">1. Using Sathi</h3>
@@ -259,29 +261,35 @@ export default function Help() {
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">3. Payments and fees</h3>
                 <p className="mt-1">
-                  Coins are bought with cash from approved money loaders. Marketplace orders and gigs are settled
-                  directly between members. Sathi earns from coin stock sold to loaders at the wholesale rate.
-                  Withdrawals require admin approval.
+                  Coins are bought from approved money loaders at the published rate (NPR 320 per 100 coins to buy,
+                  NPR 340 per 100 coins when sold back) and are held in escrow by Sathi for marketplace and gig orders.
+                  Sellers and freelancers receive the full order amount — Sathi charges a 0% fee on marketplace and gig
+                  orders. Verification is a paid service (100 coins monthly or 1,100 coins annually) and fees are
+                  refunded if a request is rejected. Withdrawals require admin approval.
                 </p>
               </section>
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">4. Creator programme</h3>
                 <p className="mt-1">
-                  Monetization is invite or application based. Fake engagement, impersonation and payment fraud lead
-                  to removal from the programme and may lead to account suspension.
+                  Monetization and Live are invite or application based. Fake engagement, impersonation and payment
+                  fraud lead to removal from the programme and may lead to account suspension.
                 </p>
               </section>
               <section>
                 <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">5. Termination</h3>
                 <p className="mt-1">
-                  You can stop using Sathi at any time. We may suspend accounts that break these terms or harm other
-                  people. Outstanding legitimate balances will be handled in good faith.
+                  You can deactivate or delete your account at any time from Settings. Deletion is scheduled after a
+                  30-day grace period and can be cancelled by logging in. We may suspend accounts that break these
+                  terms or harm other people. Outstanding legitimate balances will be handled in good faith.
                 </p>
               </section>
               <section>
-                <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">6. Demo notice</h3>
+                <h3 className="font-display text-[0.92rem] font-bold text-[var(--ink)]">6. Safety and disputes</h3>
                 <p className="mt-1">
-                  This build is a demonstration. No real money moves through Sathi; coin and cash flows are simulated.
+                  Never share your password or PIN with anyone, including Sathi staff. Use in-app reporting and order
+                  disputes for marketplace or gig problems; Sathi reviews disputes and may release or refund escrow
+                  coins. Attempts to hack, scrape, reverse-engineer or abuse the service are prohibited and may lead
+                  to permanent suspension.
                 </p>
               </section>
             </div>
@@ -322,10 +330,12 @@ export default function Help() {
           </div>
 
           <GlassCard className="p-4">
-            <h2 className="section-title mb-2 text-[1.02rem]">Credits</h2>
+            <h2 className="section-title mb-2 text-[1.02rem]">About Sathi</h2>
             <p className="text-[0.74rem] leading-relaxed text-[var(--ink-soft)]">
-              Designed and built as a full-stack reference implementation of the Sathi concept: React, Express,
-              Prisma, Socket.IO and a cash-based coin loader network, packaged for Android with Capacitor.
+              Sathi is a social and creator-economy app built in Nepal: feed and stories, Messenger-style chat, live
+              streaming, a coin economy, paid verification, marketplace, freelancing with escrow and a cash-based
+              money-loader network. Built with React, Express, Prisma, Socket.IO and PostgreSQL, and packaged for
+              Android with Capacitor.
             </p>
             <p className="mt-2 text-[0.68rem] text-[var(--ink-muted)]">
               © {new Date().getFullYear()} Sathi. All rights reserved.

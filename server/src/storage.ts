@@ -39,7 +39,12 @@ export const chunkedUploadMaxLabel = '512MB';
 
 const STALE_UPLOAD_MS = 24 * 60 * 60 * 1000;
 const MEDIA_NAME_RE = /^[A-Za-z0-9._-]{1,160}$/;
-const MEDIA_MIME_RE = /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime|x-m4v))$/;
+const MEDIA_MIME_RE =
+  /^(image\/(jpeg|png|webp|gif|avif)|video\/(mp4|webm|quicktime|x-m4v)|audio\/(webm|ogg|mp4|mpeg|wav|aac)|application\/(pdf|zip|epub\+zip|msword|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation))|text\/plain)$/;
+
+export function normalizeMime(mimetype: string): string {
+  return String(mimetype || '').split(';')[0].trim().toLowerCase();
+}
 
 export class StorageError extends Error {
   status: number;
@@ -50,7 +55,7 @@ export class StorageError extends Error {
 }
 
 export function isAllowedMediaMime(mimetype: string): boolean {
-  return MEDIA_MIME_RE.test(mimetype);
+  return MEDIA_MIME_RE.test(normalizeMime(mimetype));
 }
 
 function extensionOf(originalName: string): string {
@@ -62,21 +67,29 @@ function newMediaName(originalName: string): string {
   return `${Date.now()}-${crypto.randomUUID()}${extensionOf(originalName)}`;
 }
 
-function kindOf(mimetype: string): 'image' | 'video' {
-  return mimetype.startsWith('video/') ? 'video' : 'image';
+function kindOf(mimetype: string): 'image' | 'video' | 'audio' | 'file' {
+  const mime = normalizeMime(mimetype);
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (mime.startsWith('image/')) return 'image';
+  return 'file';
 }
 
 export interface SavedUpload {
   url: string;
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'audio' | 'file';
   size: number;
 }
 
 export async function saveUploadBuffer(
   buffer: Buffer,
-  mimetype: string,
+  rawMimetype: string,
   originalName: string,
 ): Promise<SavedUpload> {
+  const mimetype = normalizeMime(rawMimetype);
+  if (!isAllowedMediaMime(mimetype)) {
+    throw new StorageError(400, 'This file type is not allowed.');
+  }
   const kind = kindOf(mimetype);
   const name = newMediaName(originalName);
 
@@ -134,7 +147,10 @@ export async function startChunkedUpload(options: {
     throw new StorageError(400, 'Chunked uploads are not enabled on this server.');
   }
   if (!isAllowedMediaMime(options.mimetype)) {
-    throw new StorageError(400, 'Only JPG, PNG, WEBP, GIF, AVIF, MP4, WEBM or MOV files are allowed.');
+    throw new StorageError(
+      400,
+      'Only images, videos, voice notes, PDFs and document files are allowed.',
+    );
   }
   if (!Number.isFinite(options.size) || options.size <= 0) {
     throw new StorageError(400, 'Choose a file to upload.');
@@ -154,7 +170,7 @@ export async function startChunkedUpload(options: {
   const media = await prisma.mediaObject.create({
     data: {
       name,
-      mime: options.mimetype,
+      mime: normalizeMime(options.mimetype),
       kind: kindOf(options.mimetype),
       size: options.size,
       data: null,
@@ -256,7 +272,7 @@ export async function completeChunkedUpload(options: {
   }
   return {
     url: `/media/${media.name}`,
-    kind: media.kind === 'video' ? 'video' : 'image',
+    kind: kindOf(media.mime),
     size: media.size,
   };
 }
