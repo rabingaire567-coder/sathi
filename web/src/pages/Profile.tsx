@@ -216,13 +216,13 @@ export default function Profile() {
             </div>
           </div>
           <div className="absolute inset-x-3 bottom-0 flex items-end justify-between">
-            <div className="translate-y-1/3">
+            <div className="translate-y-2/3">
               <Avatar
                 src={user.avatar}
                 name={user.name}
                 size="hero"
                 verified={user.verified}
-                className="rounded-full"
+                className="rounded-full ring-4 ring-[#e7f7ec] shadow-lg"
               />
             </div>
             <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5">
@@ -287,7 +287,7 @@ export default function Profile() {
           </div>
         </div>
 
-        <div className="px-4 pb-4 pt-16 sm:px-5 sm:pt-14">
+        <div className="px-4 pb-4 pt-24 sm:px-5 sm:pt-24">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
               <h1 className="flex items-center gap-1.5 font-display text-[1.45rem] font-extrabold leading-tight">
