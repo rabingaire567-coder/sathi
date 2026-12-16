@@ -178,7 +178,7 @@ review is complete.
 3. Set up **Store listing**: name, short/full description, icon, feature graphic,
    screenshots, contact details.
 4. Create an **Internal testing** release and upload the latest signed `.aab` in
-   `release/` (version 1.3.0 once built).
+   `release/` (version 1.3.1 once built).
 5. Add internal testers and install from the Play link to verify on a real device.
 6. Fix the **digital goods billing** issue described at the top.
 7. Point the app at the production HTTPS API and rebuild the AAB with an incremented
@@ -189,7 +189,7 @@ review is complete.
 ## 8. Release notes template
 
 ```
-Sathi 1.3.0
+Sathi 1.3.1
 • A complete social and creator-economy app for Nepal
 • Feed, reels, stories and explore
 • Messenger-style chat with photos and voice notes
