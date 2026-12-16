@@ -216,7 +216,7 @@ export default function Profile() {
             </div>
           </div>
           <div className="absolute inset-x-3 bottom-0 flex items-end justify-end">
-            <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5">
+            <div className="mb-2 flex w-full flex-wrap items-center justify-end gap-1.5">
               {isSelf ? (
                 <>
                   <Link to="/settings/profile" className="btn btn-white px-3 py-2 text-[0.74rem]">
