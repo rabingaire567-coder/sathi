@@ -186,7 +186,7 @@ export default function EditProfile() {
           </div>
 
           <div className="px-4 pb-4">
-            <div className="-mt-10 flex items-end gap-3">
+            <div className="flex items-end gap-3 pt-3">
               <button
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
