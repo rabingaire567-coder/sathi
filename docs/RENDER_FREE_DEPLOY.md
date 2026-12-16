@@ -46,7 +46,10 @@ separate: create a free Neon project and set `DATABASE_URL` on Render.
 The repository is already public:
 <https://github.com/rabingaire567-coder/sathi>
 
-Any push to `main` triggers a new deploy (`autoDeploy: true`).
+Any push to `main` deploys automatically while Render's GitHub app is connected
+(`autoDeploy: true`). If a push never appears under **Deploys**, open the service
+and use **Manual Deploy → Deploy latest commit**; check that the repository has a
+Render webhook under GitHub → Settings → Webhooks.
 
 ## 2. Deploy on Render
 
@@ -72,6 +75,17 @@ On an empty database the first start creates the starter accounts and prints the
 credentials to the Render deploy log. On a populated database `SEED_ONLY_IF_EMPTY=1`
 skips the seed, so existing members are preserved. Sign in as the admin account to open
 `/admin`, then change the starter passwords before inviting real members.
+
+When the Prisma schema changes, push it before deploying — the start command does
+not touch the schema:
+
+```powershell
+$env:DATABASE_URL = "postgresql://.../sathi_live?sslmode=require"
+npm run db:push:postgres -w server
+```
+
+Then deploy. Keeping schema changes out of startup means an older release can
+never wake up and stall on a Prisma data-loss prompt.
 
 The API uses `RENDER_EXTERNAL_URL` automatically for `PUBLIC_URL`, CORS and
 Socket.IO, so nothing has to be edited by hand.
