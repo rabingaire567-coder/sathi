@@ -227,10 +227,8 @@ Done:
 
 - MEDIA_STORAGE=db keeps uploads in a new MediaObject table so they survive restarts on hosts with an ephemeral disk (free Render, Railway, Fly); /media/:name reads the database first and falls back to local files. Large videos are stored as 4 MB MediaChunk rows and streamed with HTTP range support, so a 10 minute upload never has to fit in one request or in the server's memory (512 MB per-file cap in this mode).
 - PUBLIC_URL, APP_URL and CORS fall back to Render's RENDER_EXTERNAL_URL, so a hosted instance needs no URL editing
-- 
-pm run build:prod generates the Postgres Prisma client and builds the API and web app; 
-pm run start:prod pushes the schema, seeds only an empty database (SEED_ONLY_IF_EMPTY=1), then starts the API
-- ender.yaml blueprint: one free web service serving API + web + media + Socket.IO, with Neon Postgres passed in as DATABASE_URL; MEDIA_STORAGE=db and a generated JWT_SECRET are preset
+- `npm run build:prod` generates the Postgres Prisma client and builds the API and web app; `npm run start:prod` seeds only an empty database (SEED_ONLY_IF_EMPTY=1) and then starts the API. Schema changes are pushed before a deploy with `npm run db:push:postgres`, never during startup, so an old release can never stall on a Prisma data-loss prompt
+- `render.yaml` blueprint: one free web service serving API + web + media + Socket.IO, with Neon Postgres passed in as DATABASE_URL; MEDIA_STORAGE=db and a generated JWT_SECRET are preset
 - docs/RENDER_FREE_DEPLOY.md: Neon setup, Render blueprint steps, Google OAuth origin for the new URL, a free keep-awake cron, and the 1.1.2 APK build with VITE_NATIVE_API_URL pointed at the public host
 
 Verified: database media upload/download is byte-identical through /api/uploads + /media/*, the seed guard skips a populated database, the server builds, and the social (26) and API suites still pass.

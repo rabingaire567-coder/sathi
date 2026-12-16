@@ -177,7 +177,7 @@ Then share the asset link:
 | First request takes ~1 minute | Free service was asleep. Expected; see step 4. |
 | `Application failed to respond` on first deploy | Build still running, or the start command failed. Open **Logs** in Render. |
 | `Can't reach database server` | Neon project/database was deleted, the connection string was rotated, or `DATABASE_URL` still points at a removed Render Postgres. Check the value in Render → Environment. |
-| `The database is already in sync` on every start | Normal; `prisma db push` is idempotent. |
+| The service hangs on "Application loading" after a schema change | The start command no longer runs `prisma db push`. Push the new schema yourself with `npm run db:push:postgres` before deploying; otherwise the old release can stall on a data-loss prompt. |
 | Every request fails, then works next month | Neon Free monthly compute or transfer allowance was exhausted; compute pauses until reset. Data is kept. |
 | Google: "origin not registered" | Step 3 not done, or you opened a different URL. |
 | Google: "Access blocked" | Consent screen is in Testing and the account is not a test user. |

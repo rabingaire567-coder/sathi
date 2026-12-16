@@ -13,7 +13,7 @@
     "prisma:postgres": "node scripts/make-postgres-schema.cjs && prisma generate --schema prisma/schema.postgres.prisma",
     "db:push:postgres": "prisma db push --schema prisma/schema.postgres.prisma",
     "db:migrate:deploy": "prisma migrate deploy --schema prisma/schema.postgres.prisma",
-    "start:prod": "prisma db push --schema prisma/schema.postgres.prisma --skip-generate && tsx prisma/seed.ts && node dist/index.js"
+    "start:prod": "tsx prisma/seed.ts && node dist/index.js"
   },
   "dependencies": {
     "@google-cloud/storage": "^9.0.0",
