@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 
 const prisma = new PrismaClient();
 
@@ -68,8 +69,15 @@ async function main() {
   await prisma.user.deleteMany();
   await prisma.gift.deleteMany();
 
-  const passwordHash = await bcrypt.hash('Sathi@123', 10);
-  const adminHash = await bcrypt.hash('Admin@123', 10);
+  // Generate unique starter passwords so a fresh database never ships with a
+  // password printed in this repository. Set SEED_PASSWORD / SEED_ADMIN_PASSWORD
+  // when you need predictable credentials for local development.
+  const starterPassword =
+    process.env.SEED_PASSWORD || crypto.randomBytes(12).toString('base64url');
+  const adminPassword =
+    process.env.SEED_ADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url');
+  const passwordHash = await bcrypt.hash(starterPassword, 10);
+  const adminHash = await bcrypt.hash(adminPassword, 10);
 
   const userData = [
     {
@@ -1503,10 +1511,10 @@ async function main() {
     gigs: counts[4],
     products: counts[5],
   });
-  console.log('\nDemo logins');
-  console.log('  Creator : rabin@sathi.app / Sathi@123');
-  console.log('  Admin   : admin@sathi.app / Admin@123');
-  console.log('  Member  : sita@sathi.app / Sathi@123');
+  console.log('\nStarter logins (save these now, they are not stored in the repo)');
+  console.log(`  Creator : rabin@sathi.app / ${starterPassword}`);
+  console.log(`  Admin   : admin@sathi.app / ${adminPassword}`);
+  console.log(`  Member  : sita@sathi.app / ${starterPassword}`);
   console.log('\nRabins posts for agency tasks:', rabinPosts.length);
 }
 

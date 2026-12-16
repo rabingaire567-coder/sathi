@@ -120,7 +120,7 @@ Live, always-on public instance (free Render web service + free Neon Postgres):
 | --- | --- |
 | Web app | <https://sathi-r34l.onrender.com> |
 | Android APK | <https://sathi-r34l.onrender.com/download/sathi.apk> |
-| Version | 1.2.0 (versionCode 15) |
+| Version | 1.3.0 (versionCode 16) |
 | Setup guide | [docs/RENDER_FREE_DEPLOY.md](docs/RENDER_FREE_DEPLOY.md) |
 
 The APK is signed, bundled with its own web assets and talks to the public API, so it
@@ -207,19 +207,19 @@ loader point balances hidden from the public directory.
 ## Android
 
 The Capacitor project lives in `web/android`. App ID `np.com.sathi.app`, name **Sathi**,
-version `1.2.0` (versionCode `15`). Google Sign-In is wired for both the native app and
+version `1.3.0` (versionCode `16`). Google Sign-In is wired for both the native app and
 the web build — see **[docs/GOOGLE_SIGNIN.md](docs/GOOGLE_SIGNIN.md)**.
 
 Pre-built artifacts are in `release/`:
 
 | File | Use |
 | --- | --- |
-| `sathi-1.2.0-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
-| `sathi-1.2.0-online.aab` | Same build as an app bundle |
-| `sathi-1.2.0-online-debug.apk` | Debug-signed copy for test installs |
+| `sathi-1.3.0-online.apk` | Signed release APK bundled with the web build, pointing at the public Render API |
+| `sathi-1.3.0-online.aab` | Same build as an app bundle |
+| `sathi-1.3.0-online-debug.apk` | Debug-signed copy for test installs |
 
 The APK is also served at <https://sathi-r34l.onrender.com/download/sathi.apk> and attached
-to GitHub release `v1.2.0`. It works on mobile data anywhere; the PC does not need to be
+to GitHub release `v1.3.0`. It works on mobile data anywhere; the PC does not need to be
 on. The web assets are bundled, so web changes need a new APK for installed native users.
 See [docs/ONLINE.md](docs/ONLINE.md) for the public online instance notes.
 

@@ -153,22 +153,22 @@ The APK must point at the public URL, not a tunnel:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-online-apk.ps1 `
-  -ApiUrl https://YOUR-APP.onrender.com -Version 1.2.0
+  -ApiUrl https://YOUR-APP.onrender.com -Version 1.3.0
 ```
 
-That produces `release/sathi-1.2.0-online.apk` (versionCode 15) and copies it to
+That produces `release/sathi-1.3.0-online.apk` (versionCode 16) and copies it to
 the Desktop. Install it on a phone using mobile data and check: login, upload a
 photo, upload a 1-minute reel, send a message, open the wallet.
 
 Publish it for testers with a public GitHub release:
 
 ```powershell
-gh release create v1.2.0 release/sathi-1.2.0-online.apk release/sathi-1.2.0-online.aab `
-  --title "Sathi 1.2.0" --notes "Follower and following lists, smoother video playback, Jobs and freelancer shortcuts, admin notifications and account restrictions, and Android notification-tray alerts. API: https://YOUR-APP.onrender.com"
+gh release create v1.3.0 release/sathi-1.3.0-online.apk release/sathi-1.3.0-online.aab `
+  --title "Sathi 1.3.0" --notes "Paid verification, Live rooms for Rising Creator members, Messenger-style chat with photos and voice notes, video compression, digital marketplace products, freelancer gigs with coin escrow, account deactivation/deletion, and production security hardening. API: https://YOUR-APP.onrender.com"
 ```
 
 Then share the asset link:
-`https://github.com/rabingaire567-coder/sathi/releases/download/v1.2.0/sathi-1.2.0-online.apk`
+`https://github.com/rabingaire567-coder/sathi/releases/download/v1.3.0/sathi-1.3.0-online.apk`
 
 ## Troubleshooting
 
